@@ -1,13 +1,13 @@
 # agnos_envprint.cyr — a fixture for scripts/agnos-qemu-test.py (2.2.0, ADR-012): prints the PWD and
 # OLDPWD it was started with, one `ENVPRINT-<NAME>=<value>` line each, so the test can see what agnsh
-# passed a child. On agnos the environment is the init stack's envp, which lib/io.cyr's getenv reads;
+# passed a child, and ENVPRINT-CWD, the working directory the kernel gave it (2.2.1; empty before
+# agnos 1.57.18). On agnos the environment is the init stack's envp, which lib/io.cyr's getenv reads;
 # kriya's `env` reads /proc/self/environ, which agnos does not have. Built --agnos and seeded as
 # /bin/envprint.
 include "lib/string.cyr"
 include "lib/syscalls.cyr"
 
-fn _ep_show(name) {
-    var v = getenv(name);
+fn _ep_show(name, v) {
     syscall(SYS_WRITE, 1, "ENVPRINT-", 9);
     syscall(SYS_WRITE, 1, name, strlen(name));
     syscall(SYS_WRITE, 1, "=", 1);
@@ -18,8 +18,11 @@ fn _ep_show(name) {
 
 fn main() {
     alloc_init();
-    _ep_show("PWD");
-    _ep_show("OLDPWD");
+    _ep_show("PWD", getenv("PWD"));
+    _ep_show("OLDPWD", getenv("OLDPWD"));
+    var cwd[4096];
+    if (sys_getcwd(&cwd, 4096) <= 0) { store8(&cwd, 0); }
+    _ep_show("CWD", &cwd);
     return 0;
 }
 

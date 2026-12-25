@@ -86,7 +86,8 @@ A command that is declined, or that runs and exits non-zero, leaves no checkpoin
   (`< /dev/null`, a closed pipe) the line is not run: **126**, `approval required, no answer`. So a
   script that never fed stdin keeps the status it had.
 - **`--dry-run`** gives no approval, so a gated line stays **126**, as in 2.1.2. Only a line that would
-  run without asking is 0.
+  run without asking is 0. *(2.2.1: a natural-language line, that is; the correction in ADR-008 § 4 says
+  what 0 does not cover.)*
 
 ### 5. Audit
 

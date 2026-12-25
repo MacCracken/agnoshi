@@ -1,6 +1,6 @@
 # ADR-012: The Working Directory — `cd` and `pwd` (2.2.0)
 
-**Status:** Accepted (2026-11-02, for 2.2.0)
+**Status:** Accepted (2026-11-02, for 2.2.0). Amended 2026-12-24 (2.2.1): § 3 and § 4 on agnos.
 
 ## Context
 
@@ -14,12 +14,15 @@ The two targets differ at the root:
   the work.
 - **agnos:** there is no cwd syscall, and none is to be added (agnos userland ABI § 3.2): "CWD is
   userland-owned — agnsh tracks its own CWD and passes absolute paths to every syscall." A relative
-  name is rooted at `/`.
+  name is rooted at `/`. *(agnos 1.57.18 reversed this on 2026-11-08: the kernel keeps a working
+  directory per process. See the amendment in § 3.)*
 
 The roadmap asked one question before anything was promised on agnos: do kriya and owl resolve
 relative operands against `$PWD`? At 2.2.0 they do not.
 - kriya reads `$PWD` only for its own `pwd -L`.
 - owl requires an absolute path on agnos.
+
+*(From agnos 1.57.18 they do not have to: the kernel resolves the name.)*
 
 ## Decision
 
@@ -62,6 +65,19 @@ relative operands against `$PWD`? At 2.2.0 they do not.
 - **Children get `PWD` and `OLDPWD`** (`sh_build_env_blob`). The inherited ones are dropped and the
   tracked ones passed instead, within the kernel's 16-entry, 1,024-byte cap.
 
+**Amended in 2.2.1.** agnos 1.57.18 keeps a working directory per process (`chdir`#112, `getcwd`#113),
+resolves every relative path a syscall takes from it, and hands it to children.
+- **`cd` is `sys_chdir`**, with the same absolute target, and what the kernel refuses is not entered.
+  The message is the same.
+- **agnsh starts in the kernel's directory** (`sys_getcwd`), then falls back to `$PWD` and `/`.
+- **The path is still kept in `cwd.cyr`**, and agnsh still resolves its own relative paths and exports
+  `PWD`. agnsh runs on agnos 1.57.7 or later, and a kernel before 1.57.18 has no working directory:
+  `sys_chdir` answers -38 there, and `cd` checks with `is_dir` as before.
+- **What it repairs:** on 1.57.18 and later a child starts in the directory `PWD` names, or in its
+  parent's when `PWD` names none. agnsh's own kernel directory stayed at `/`, so after the working
+  directory was removed, or when it was too long for the environment's 1,024 bytes, a program ran in
+  `/`, and a relative name meant a file there.
+
 ### 4. A program's own operands are the program's
 
 agnsh does not rewrite the arguments of a typed program line. It cannot tell `grep pattern` from
@@ -69,12 +85,16 @@ agnsh does not rewrite the arguments of a typed program line. It cannot tell `gr
 owl) resolve relative operands against `$PWD` there. That is § Gated in the roadmap, and agnsh's
 exported `PWD` is what they would read.
 
+**Amended in 2.2.1.** agnsh still does not rewrite them. On agnos 1.57.18 or later it does not have to:
+the kernel resolves them from the working directory the program was started in, so a typed `ls notes`
+follows `cd`. On an older kernel it is `/notes`, as above.
+
 ## Consequences
 
 - **+** The shell has a working directory on both targets, and natural language can move it.
 - **+** On agnos, every path agnsh itself resolves is absolute and consistent: a natural-language
   `remove notes.txt` checkpoints and removes the same file.
-- **−** On agnos, typed program lines do not follow `cd` until kriya and owl read `$PWD`.
+- **−** On agnos before 1.57.18, typed program lines do not follow `cd`.
 - **−** The host's `pwd` is physical (getcwd), not the logical path a shell keeps through a symlink.
   The `PWD` children get after a `cd` is physical too.
 - **Neutral:** `go to DIR` typed into the shell runs a program named `go`, when there is one on
@@ -85,7 +105,8 @@ exported `PWD` is what they would read.
 
 - **Rewrite relative-looking arguments of kriya verbs on agnos.** Rejected: agnsh cannot tell a path
   from a pattern or a message, and a wrong guess would silently change what a command does.
-- **Ask agnos for a cwd syscall.** Rejected by agnos's ABI: the cwd is userland's.
+- **Ask agnos for a cwd syscall.** Rejected by agnos's ABI: the cwd is userland's. *(agnos added it in
+  1.57.18, asked for by another program, and 2.2.1 uses it.)*
 - **Adopt `session.cyr`'s `cd`.** Rejected: it treats its arguments as `Str` where the shell's are
   cstrings, and the module needs UI bodies that do not exist (roadmap note).
 
@@ -94,7 +115,8 @@ exported `PWD` is what they would read.
 - `src/cwd.cyr`; `src/translate.cyr` (`path_arg_cstr`); `src/nlexec.cyr` (`nl_cd`);
   `src/run_host.cyr` (`host_environ_envp`); `src/run_agnos.cyr` (`sh_build_env_blob`, the `>` target);
   `src/checkpoint.cyr` (`ckpt_abs`).
-- agnos `docs/development/agnos-userland-abi.md` § 3.2 (the userland-owned cwd); kriya
-  `src/cmd/pwd.cyr`; owl `src/vcs.cyr` (`_vcs_abspath`).
+- agnos `docs/development/agnos-userland-abi.md` § 3.2 (the working directory; userland-owned until
+  1.57.18); kriya `src/cmd/pwd.cyr`; owl `src/vcs.cyr` (`_vcs_abspath`).
+- [The issue agnos 1.57.18 filed](../development/issue/archive/2026-11-08-agnos-cd-can-call-chdir-112.md).
 - Tests: `tests/test_core.tcyr` (`_t_cwd`), `scripts/smoke-test.sh` (the cd/pwd block),
   `scripts/agnos-qemu-test.py` § 1c.

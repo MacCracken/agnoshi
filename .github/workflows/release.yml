@@ -36,16 +36,17 @@ jobs:
           echo "Version verified: $TAG (cyrius.cyml pulls from VERSION via \${file:VERSION})"
 
       - name: Install Cyrius toolchain
-        # Pipe the upstream installer (same as ci.yml / patra). Replaces the
-        # silent `curl -sLO | tar xzf` that saved a 404 page → "not in gzip
+        # Download the upstream installer, then run it (see ci.yml). It replaced
+        # a silent `curl -sLO | tar xzf` that saved a 404 page → "not in gzip
         # format" when a freshly bumped pin's tarball asset was still uploading.
         # install.sh fetches with -sSfL (fails clean), source-bootstrap fallback.
         run: |
           set -e
           CYRIUS_VERSION="$(grep -oP '(?<=^cyrius = ")[^"]+' cyrius.cyml)"
           echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
+          curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
+            https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh
+          CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh"
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
           echo "CYRIUS_HOME=$HOME/.cyrius" >> "$GITHUB_ENV"
 

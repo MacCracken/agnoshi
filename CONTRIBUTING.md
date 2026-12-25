@@ -6,7 +6,7 @@ Thank you for your interest in contributing to Agnoshi.
 
 1. Fork the repository
 2. Create a feature branch
-3. Install Cyrius (the pin lives in `cyrius.cyml`: `cyrius = "6.7.18"`). Toolchain releases: https://github.com/MacCracken/cyrius/releases
+3. Install Cyrius (the pin lives in `cyrius.cyml`: `cyrius = "6.7.24"`). Toolchain releases: https://github.com/MacCracken/cyrius/releases
 4. `cyrius deps` — resolves the version-pinned stdlib snapshot into `./lib/` (gitignored) and checks it
    against the hashes in `cyrius.lock` (tracked)
 5. Make your changes
@@ -118,7 +118,7 @@ For the format / lint loop, the CI walks `src/*.cyr tests/*.cyr tests/*.tcyr tes
 - **String literals** default to cstring; convert with `str_from()` if you
   need Str semantics.
 - ⛔ **Buffer sizing differs by scope — this has caused real overflows in both
-  directions.** Verified by direct probe against cyrius 6.5.36:
+  directions.** Verified by direct probe against cyrius 6.7.24:
   - **module-scope** `var X[N]` allocates **8N bytes** (N u64 slots)
   - **function-scope** `var X[N]` allocates **N bytes**
 
@@ -130,12 +130,13 @@ For the format / lint loop, the CI walks `src/*.cyr tests/*.cyr tests/*.tcyr tes
   **Check the scope, and sweep the whole class rather than trusting a comment
   next to one declaration.**
 - **Match statements**: always include a `_ =>` default case.
-- **Trailing commas**: `cyrius build` (verified through 6.5.36) rejects a trailing comma
+- **Trailing commas**: `cyrius build` (verified at 6.7.24) rejects a trailing comma
   after the last argument in a call (even though `cyrius fmt` preserves it on
   multi-line calls). Wrap long calls without a trailing comma after the last
   argument.
-- **Reserved words**: don't use `match`, `default`, `in`, `shared` as
-  variable names.
+- **Reserved words**: don't use `match`, `default`, `in`, `shared`, `async`, `await`, `defer`,
+  `trait`, `const`, `true`, `false`, `do`, `dyn`, `impl` or `object` as variable names (each refused
+  by cyrius 6.7.24).
 
 ### Security
 
@@ -149,10 +150,9 @@ For the format / lint loop, the CI walks `src/*.cyr tests/*.cyr tests/*.tcyr tes
   classifier dead until 1.9.1.
 - Every new Intent needs a translator arm in `translate.cyr` and a handler
   in `Interpreter_translate`.
-- ⚠ Forward-looking, not current: destructive operations will route through
-  `CheckpointManager` once `src/checkpoint.cyr` is in the binary's include graph.
-  It is not today, so there is no rollback — do not write code or docs that
-  assume there is.
+- A natural-language remove or move is checkpointed (`src/checkpoint.cyr`) before it asks, and `undo`
+  puts it back (2.1.3, 2.1.4). A copy onto an existing file and a typed shell line are not
+  checkpointed: do not write code or docs that assume they are.
 - Every new command type must be classified in `permissions.cyr`.
 
 ### Documentation

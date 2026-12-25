@@ -32,9 +32,9 @@ Two things were settled first:
 - **Location:** host `$XDG_STATE_HOME/agnoshi/checkpoints/`, by default
   `~/.local/state/agnoshi/checkpoints/`, beside the report folder; agnos `/.agnsh_checkpoints/`.
 - **Folder rules:** the report folder's, now shared in `statepaths.cyr` (`state_dir_from`,
-  `state_dir_prepare`). It is created 0700. On the host it must be a real directory, not a symlink,
-  owned by the user and not writable by others. Without a usable `HOME` it falls back to a
-  uid-qualified `/tmp` folder, under the same checks.
+  `state_dir_prepare`). It is created 0700 *(0755 on agnos, § 6)*. On the host it must be a real
+  directory, not a symlink, owned by the user and not writable by others. Without a usable `HOME` it
+  falls back to a uid-qualified `/tmp` folder, under the same checks.
 
 ### 2. One file per entry, named to sort
 
@@ -94,14 +94,18 @@ Two things were settled first:
 - **Built, not run:** the store compiles on agnos, where its `stat` calls take the path length and
   there are no permission bits and no `fchmod`. It does not run there until approval-gated exec
   calls it. *(2.1.3: it runs there now, behind an approved NL remove or move, and
-  `scripts/agnos-qemu-test.py` reads its entry back off the disk image — [ADR-011](011-approval-gated-exec.md).)*
+  `scripts/agnos-qemu-test.py` reads its entry back off the disk image — [ADR-011](011-approval-gated-exec.md).
+  2.2.1: agnos 1.57.18 and later keep the mode a file is created with, so there an entry is 0600 and
+  undo puts the saved file's permission bits back. The folder is 0755 there, on an older kernel too:
+  `mkdir` takes no mode.)*
 - **Relative paths:** agnos has no working directory yet (roadmap 2.2.x), so a relative path is
   taken from `/`. *(2.2.0: agnsh keeps one, and a relative path resolves against it —
   [ADR-012](012-working-directory.md). An NL translation's paths are already absolute by then.)*
 
 ## Consequences
 
-- **New state on disk:** it is bounded — 100 groups, 64 MiB per file — and private.
+- **New state on disk:** it is bounded — 100 groups, 64 MiB per file — and private *(on the host; § 6
+  says what agnos does)*.
 - **No caller in 2.0.3.** Approval-gated exec (roadmap 2.1.x) checkpoints before every REMOVE and
   MOVE, and the `undo` builtin calls `ckpt_undo`. The store's agnos arm is first exercised there.
   *2.1.3: approval-gated exec is its caller (ADR-011), and it drops a group whose command was
@@ -123,8 +127,8 @@ Two things were settled first:
 - **Port the in-memory manager.** It cannot undo across processes. Rejected.
 - **`$HOME/.agnoshi/checkpoints/`** (the roadmap, the v1.0 design). A second convention beside the
   XDG report folder. Rejected by ruling.
-- **One journal file for all entries.** agnos ignores `O_APPEND`, and one torn write loses the whole
-  history; a file per entry is created, and removed, whole. Rejected.
+- **One journal file for all entries.** agnos ignores `O_APPEND` (until 1.58.0), and one torn write
+  loses the whole history; a file per entry is created, and removed, whole. Rejected.
 - **Hard links instead of copies.** They are cheap, but they fail across filesystems, and an in-place
   overwrite (`>`) changes the "saved" content too. Rejected.
 - **Save directories recursively.** Unbounded size, symlinks and special files inside, and a partial

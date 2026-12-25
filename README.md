@@ -2,15 +2,15 @@
 
 **AI-native natural language shell for AGNOS.**
 
-Agnoshi (Sanskrit: not-knowing → discovering through inquiry) is the AI shell for AGNOS. It is a shell that understands natural language: a line whose first word is a program runs that program, and anything else is classified, reported, audited and — when its translation is read-only — run.
+Agnoshi (Sanskrit: not-knowing → discovering through inquiry) is the AI shell for AGNOS. It is a shell that understands natural language: a line whose first word is a program runs that program, and anything else is classified, reported, audited and run: at once when its translation is read-only, and only after your yes when it changes something.
 
 Written in [Cyrius](https://github.com/MacCracken/cyrius) — a sovereign, self-hosting systems language with zero external dependencies.
 
-**2.2.0 · Cyrius 6.7.18 · 28 modules · ~7.6 K src lines · 204 KB static binary (DCE, x86_64) · 479 KB aarch64 · 0 runtime deps · 1137 unit + 26 security + 358 parse-corpus + 173 smoke tests · 100% host-reachable fn coverage**
+**2.2.1 · Cyrius 6.7.24 · 28 modules · ~8.3 K src lines in the binary · 144 KB static binary (DCE, x86_64) · 396 KB aarch64 · 0 runtime deps · 1145 unit + 26 security + 358 parse-corpus + 173 smoke tests · 100% host-reachable fn coverage**
 
 ## Features
 
-- **Natural language that runs** (2.0.0) — SAFE and READ_ONLY translations execute; the rest are reported and not run ([ADR-008](docs/adr/008-nl-exec-contract.md))
+- **Natural language that runs** (2.0.0) — SAFE and READ_ONLY translations execute; the rest ask first, or never run ([ADR-008](docs/adr/008-nl-exec-contract.md))
 - **Never as root** (2.0.2) — on a Linux host, agnsh running as root reports natural language and runs none of it; your own shell lines still run
 - **Shell first** — a program's name runs the program, on AGNOS and (via `$PATH`) on Linux ([ADR-007](docs/adr/007-input-classification.md))
 - **Natural language interpretation** — keyword-based intent parser, 44 intent types
@@ -37,7 +37,7 @@ from its checkpoint. It never overwrites what is at a path now.
 
 ```bash
 # Resolve the version-pinned stdlib snapshot into ./lib/ (gitignored).
-# Pin lives in cyrius.cyml ([deps] stdlib + cyrius = "6.7.18"); cyrius.lock pins each file's hash.
+# Pin lives in cyrius.cyml ([deps] stdlib + cyrius = "6.7.24"); cyrius.lock pins each file's hash.
 cyrius deps
 
 # Build from source
@@ -50,7 +50,8 @@ sudo sh scripts/install.sh
 **On AGNOS** agnsh is the system shell (`/bin/agnsh`, exec'd by kybernet at boot). Build it with
 `cyrius build --agnos src/agnsh.cyr build/agnsh_agnos`. Since 2.0.1 it needs **agnos 1.57.7** or
 later — its waits are the kernel's blocking `waitpid` and its pipeline stages spawn with
-`SPAWN_F_CLEANFD` — and 1.57.8 for a PTY-hosted shell to wait in the kernel rather than poll.
+`SPAWN_F_CLEANFD` — and 1.57.8 for a PTY-hosted shell to wait in the kernel rather than poll. From
+1.57.18 the kernel has a working directory, and a program's relative paths follow `cd`.
 `scripts/agnos-qemu-test.py` runs it on the agnos kernel in QEMU; `scripts/agnos-qemu-bench.py`
 measures how it waits there and checks each launcher's `agnsh -c` exit status.
 
@@ -71,14 +72,14 @@ src/                                COMPILED INTO THE BINARY (src/agnsh.cyr's in
 ├── agnsh.cyr         — binary entry point (CLI flags, interactive loop)
 ├── sanitize.cyr      — input validation, safety predicates, JSON escape
 ├── statepaths.cyr    — where the state files live ($HOME, or uid-qualified /tmp)
-├── cwd.cyr           — the working directory: `cd` and `pwd`; on AGNOS the cwd agnsh keeps itself (2.2.0)
+├── cwd.cyr           — the working directory: `cd` and `pwd` (2.2.0)
 ├── mode.cyr          — operating mode (human/assist/auto/strict)
 ├── permissions.cyr   — command classification, permission levels
 ├── intent.cyr        — Intent + Translation types, 44 intent tags
 ├── commands.cyr      — command-line parsing, builtin detection
 ├── translate.cyr     — 40+ per-intent translators
 ├── interpreter.cyr   — NL parse + translate pipeline
-├── approval.cyr      — risk assessment (the approval UI itself is NOT wired)
+├── approval.cyr      — risk assessment and the `[y/N]` approval prompt (2.1.3)
 ├── audit.cyr         — JSON audit log + audit-record construction
 ├── history.cyr       — command history (persistent, 0600 at open)
 ├── report.cyr        — the NL report folder (XDG on the host, /.agnsh_reports on AGNOS)
@@ -88,13 +89,13 @@ src/                                COMPILED INTO THE BINARY (src/agnsh.cyr's in
 ├── console.cyr       — a session started on /dev/null (a kybernet service) opens /dev/console,
 │                       as a plain process with no controlling terminal (host-only, 2.1.2)
 ├── security.cyr      — who agnsh runs as: a host session as root is restricted (2.0.2);
-│                       its sudo escalation path is compiled in with no caller
+│                       its sudo escalation runs approved ADMIN lines (2.1.3)
 ├── checkpoint.cyr    — the checkpoint store: what a remove or move destroys, kept for undo
-│                       (ADR-009); compiled in with no caller until approval-gated exec
+│                       (ADR-009)
 └── nlexec.cyr        — the NL path: verdict, report, execution
 
 src/                                PRESENT BUT NOT IN THE BINARY
-├── session.cyr       — shell session lifecycle, cd/undo builtins
+├── session.cyr       — shell session lifecycle
 ├── completion.cyr    — tab completion engine
 ├── prompt.cyr        — prompt rendering with git branch
 ├── config.cyr        — shell configuration
@@ -105,10 +106,9 @@ src/                                PRESENT BUT NOT IN THE BINARY
 ```
 
 ⚠ **The split matters.** Anything in the second group is not in the shipped
-binary, so features it implements — `session.cyr`'s session, `undo`, tab completion,
-the git-branch prompt — do not exist at runtime today. (The approval prompt, sudo
-escalation and checkpointing are in the first group, and have callers since 2.1.3.)
-Wire-up slices are in `docs/development/roadmap.md` (the 2.1.x and 2.2.x arcs).
+binary, so features only it implements — `session.cyr`'s session, tab completion,
+the git-branch prompt — do not exist at runtime today. Wire-up slices are in
+`docs/development/roadmap.md` (the 2.2.x arc).
 
 ## Documentation
 
@@ -129,6 +129,10 @@ Wire-up slices are in `docs/development/roadmap.md` (the 2.1.x and 2.2.x arcs).
   - 006: cstring/Str dispatch discipline (refines 005)
   - 007: Input classification — shell first, then specific before broad (refines 003)
   - 008: The NL execution contract — what runs, where the `-c` report goes, how the host reaches a program (2.0.0)
+  - 009: The checkpoint store — what a remove or move destroys, kept for undo (2.0.3)
+  - 010: Console sessions without a controlling terminal (2.1.2)
+  - 011: Approval-gated execution — checkpoint, ask, then run (2.1.3)
+  - 012: The working directory — `cd` and `pwd` (2.2.0)
 - **Security audit**: `docs/audit/2026-04-13.md` (21 findings, all resolved)
 - **Man page**: `docs/agnsh.1` (install via `scripts/install.sh`)
 
@@ -145,12 +149,11 @@ See `docs/guides/security-model.md` for the deep dive. v1.0.0 closed 21 audit fi
 - `>` refuses to truncate the shell's own audit log or history, and (AGNOS, 1.9.14) refuses a symlink as its target
 - Programs launch from an argument vector, never through `/bin/sh -c`; the host's `$PATH` lookup searches absolute entries only (2.0.0)
 - A typed line the classifier calls BLOCKED (`rm -rf`, `dd`, `mkfs`, …) asks `[y/N]` in every mode; the AI never runs one (2.0.0)
-- The report folder is 0700 with 0600 reports, and a folder that is a symlink, someone else's, or writable by others is refused (2.0.0)
+- On a Linux host the report folder is 0700 with 0600 reports, and a folder that is a symlink, someone else's, or writable by others is refused (2.0.0). On AGNOS the folder is 0755, because `mkdir` takes no mode there
 
-⚠ **Documented elsewhere but NOT active in the binary** — the modules exist and
-are unwired: terminal-escape stripping in the approval UI and git-branch prompt,
-the child-process environment whitelist, and sudo re-verification at escalation
-time. `SECURITY.md` marks each one.
+⚠ **Documented elsewhere but NOT active in the binary** — the code exists and
+is unwired: terminal-escape stripping in the git-branch prompt, and the
+child-process environment whitelist. `docs/guides/security-model.md` marks each one.
 
 ## Benchmarks
 
@@ -164,7 +167,7 @@ Headline numbers from the 1.0.0 port-arc snapshot (Rust 0.90 baseline → Cyrius
 | Binary size | 3.8 MB | 146 KB | **−96%** |
 | Startup | ~5 ms | microseconds | near-instant |
 
-Full per-benchmark detail in `benchmarks-rust-v-cyrius.md`. Current binary on Cyrius 6.7.18 is 204 KB (x86_64, DCE; 2.1.3's approval tiers and 2.1.4's `undo` made the checkpoint store and the approval prompt reachable) / 479 KB (aarch64) — growth over 4.5.0 is toolchain-side (richer stdlib + codegen) plus the v1.2.0/v1.3.0 feature additions (audit, history, the exec paths), not agnoshi-side bloat. ⚠ The aarch64 figure is not like-for-like with x86_64: aarch64 DCE NOPs unreachable functions in place rather than removing them, so about 240 KB of it is unreachable code. Run `cyrius build tests/bench_core.bcyr build/bench_core && ./build/bench_core` for an in-tree refresh; `bench-history.csv` carries the bracketed runs.
+Full per-benchmark detail in `benchmarks-rust-v-cyrius.md`. Current binary on Cyrius 6.7.24 is 144 KB (x86_64, DCE) / 396 KB (aarch64). 2.2.0 was 204 KB / 479 KB on 6.7.18; cyrius 6.7.20 took that off, by keeping zeroed globals out of the file. ⚠ The aarch64 figure is not like-for-like with x86_64: aarch64 DCE NOPs unreachable functions in place rather than removing them, so about 220 KB of it is unreachable code. Run `cyrius build tests/bench_core.bcyr build/bench_core && ./build/bench_core` for an in-tree refresh; `bench-history.csv` carries the bracketed runs.
 
 ## Rust Legacy
 

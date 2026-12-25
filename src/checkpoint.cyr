@@ -46,8 +46,8 @@ var CKPT_S_IFDIR = 16384;           # 0040000
 var CKPT_S_IFLNK = 40960;           # 0120000
 
 # The two buffers are allocated on first use and kept. As module-scope arrays (`var X[N]`, 8N bytes)
-# they were 44 KiB of every binary's image — DCE drops unreachable functions, not globals — for a
-# module with no caller yet.
+# they were 44 KiB of every binary's image — DCE dropped unreachable functions, not globals — for a
+# module that had no caller until 2.1.3.
 var CKPT_IO_LEN = 32768;
 var ckpt_head = 0;                  # CKPT_HEAD_MAX bytes: a header read back
 var ckpt_io = 0;                    # CKPT_IO_LEN bytes: the copy buffer
@@ -91,8 +91,7 @@ fn ckpt_prepare(dir) { return state_dir_prepare(dir, "checkpoint folder"); }
 # ---- Paths, names and numbers ----
 
 # `path` as an absolute path: itself when it starts with '/', otherwise joined to the working
-# directory. agnos has none yet (roadmap 2.2.x — agnsh will track its own), so there a relative path
-# is relative to /. 0 when there is no path or the working directory cannot be read.
+# directory (cwd.cyr). 0 when there is no path or the working directory cannot be read.
 fn ckpt_abs(path) {
     if (path == 0) { return 0; }
     if (load8(path) == 0) { return 0; }
@@ -452,8 +451,8 @@ fn _ckpt_put(g, header, src, size) {
     var epath = str_cat3_cstr(dir, "/", ckpt_entry_name(load64(g + 8), idx));
     var fd = file_open(epath, OPEN_WRONLY | OPEN_CREAT | OPEN_EXCL | OPEN_NOFOLLOW, STATE_FILE_MODE);
     if (fd < 0) { return "the checkpoint could not be written"; }
-    # 0600 on the descriptor: the create mode is filtered by the umask. agnos has no permission bits
-    # and no fchmod (syscall 91 is gpu_blit_bb there).
+    # 0600 on the descriptor: the create mode is filtered by the umask. agnos has no umask, and no call
+    # that changes a mode (syscall 91 is gpu_blit_bb there).
     #ifndef CYRIUS_TARGET_AGNOS
     sys_fchmod(fd, STATE_FILE_MODE);
     #endif
@@ -679,7 +678,8 @@ fn ckpt_read_entry(epath) {
 
 # Write the file saved in entry `e` (read from `epath`) back at `target`, which must not exist:
 # created exclusively, never through a symlink, with the saved permission bits (without setuid,
-# setgid or sticky). A partial file is removed again. Returns 0, or why not.
+# setgid or sticky). On agnos the create sets them, since 1.57.18; before that every file is 0644. A
+# partial file is removed again. Returns 0, or why not.
 fn _ckpt_write_back(epath, e, target) {
     var mode = load64(e + 24) & 511;
     var out = file_open(target, OPEN_WRONLY | OPEN_CREAT | OPEN_EXCL | OPEN_NOFOLLOW, mode);

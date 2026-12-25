@@ -252,8 +252,9 @@ fn CommandHistory_save(self) {
     # Re-assert 0600 ON THE OPEN FD, before closing it (1.9.15). This used to be a path chmod
     # after file_close, and a path chmod follows a symlink swapped in after the O_NOFOLLOW
     # open — re-permissioning whatever it points at. fchmod can only reach the file actually
-    # written. agnos has no permission bits (its peer's sys_chmod is a stub that returns 0)
-    # and no fchmod (⛔ syscall 91 is gpu_blit_bb there), so it keeps the stub.
+    # written. agnos keeps the mode a file is created with (1.57.18 or later; every file was 0644
+    # before) and has no call that changes one: its peer's sys_chmod and sys_fchmod are stubs that
+    # return 0, and ⛔ syscall 91 is gpu_blit_bb there. So a file made before 1.57.18 stays 0644.
     #ifndef CYRIUS_TARGET_AGNOS
     var chmod_rc = sys_fchmod(hfd, STATE_FILE_MODE);
     #endif

@@ -6,6 +6,144 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-24 — cyrius 6.7.24, and `cd` moves the kernel's directory on agnos
+
+The toolchain moves from cyrius 6.7.18 to **6.7.24**, and `cd` uses what it brings. agnos has kept a
+working directory per process since 1.57.18, and cyrius's `sys_chdir` and `sys_getcwd` reach it since
+6.7.22. The x86_64 binary is 29 % smaller.
+
+### Fixed — agnos: `cd` left agnsh's own kernel directory at `/`
+
+agnsh kept its working directory to itself on agnos and passed it to programs as `PWD`. On agnos
+1.57.18 or later the kernel starts a program in the directory `PWD` names, so that worked, until
+`PWD` named nothing the kernel could use. Then the program ran in `/`:
+- after the working directory was removed;
+- when its path did not fit the environment's 1,024 bytes.
+
+A relative name then meant a file in `/`: in a working directory that had been removed, a typed
+`owl -p inside.txt` printed `/inside.txt`. Now it finds nothing.
+
+- **`cd` is `sys_chdir` on agnos** (`src/cwd.cyr`), and what the kernel refuses is not entered. The
+  message is as before.
+- **agnsh starts in the kernel's working directory** (`sys_getcwd`), then falls back to `$PWD` and `/`.
+- **An older kernel works as before.** agnsh needs agnos 1.57.7, and a kernel before 1.57.18 has no
+  working directory: `sys_chdir` answers -38 there, and agnsh checks the target itself.
+- [ADR-012](docs/adr/012-working-directory.md) is amended, and the issue agnos filed
+  (`2026-11-08-agnos-cd-can-call-chdir-112`) is archived.
+
+2.2.0's note that a typed `ls notes` still lists `/notes` after a `cd` holds only on an agnos before
+1.57.18.
+
+### Changed
+
+- **cyrius 6.7.18 → 6.7.24.** No source had to change for it. `cyrius.lock` pins 43 files, was 40.
+- **On agnos 1.57.18 or later, agnsh's files are created 0600**: the history, the audit log, reports and
+  checkpoint entries. They were 0644. And `undo` puts a removed file back with its own permission
+  bits, where it used to be 0644. cyrius 6.7.22 passes the create mode to the kernel. A file that
+  exists keeps its mode: agnos has no call that changes one.
+- **`LICENSE`**: the notice says "version 3 of the License only", as the manifest and the README do.
+- **CI and the release workflow download the cyrius installer, then run it.** Piped into `sh`, a failed
+  download ran nothing and the step passed. The download is tried again up to five times.
+
+### Documentation
+
+- **Every place that said agnos has no working directory** is corrected, in comments, the man page and
+  the guides. So are the ones that said it has no permission bits (since 1.57.18 it keeps a create mode)
+  and that it ignores appends (since 1.58.0 it honours them).
+- **The approval prompt, `sudo -n`, checkpoints and `undo` ship since 2.1.3 and 2.1.4**, and several
+  documents still said otherwise. Corrected:
+  - README, the overview and getting-started said they are not in the binary, or that a USER_WRITE line does
+    not ask;
+  - `SECURITY.md`, `common-commands.md` and `server-hardening.md` said that a line which changes something is
+    reported and not run. The last also said that `undo` works only within its session;
+  - the man page, `scripting.md` and getting-started did not name the audit labels `approved` and
+    `timed_out`. Two recipes for finding denied lines selected on `approved == 0`, which is also on the
+    first record of a line that is then approved, and now select on the label.
+- **Older mistakes in the same documents:** getting-started said that `-c` prints the report on stdout, which
+  ended at 2.0.0, and its version line read 2.0.3; writing-intents said that a natural-language `cd` is
+  refused, which ended at 2.2.0; `server-hardening.md` did not say that nothing writes the audit folder it
+  sets up.
+- **The exit status of `--dry-run`.** The man page, `scripting.md` and ADR-008 said it is 0 for a line that
+  would run. That holds for natural language only: `--dry-run` reads every line as natural language, so
+  `ls -la` reports `not a known command here` and exits 127, although it runs without the option.
+  `scripting.md` also offered `--dry-run` for finding out whether a line starts with a program's name, which
+  it does not show.
+- **The report and checkpoint folders are 0755 on AGNOS**, where `mkdir` takes no mode. The README,
+  `SECURITY.md`, the man page, `scripting.md`, the security model, ADR-008 and ADR-009 gave them 0700 on
+  both targets. That is their mode on a Linux host.
+- **CONTRIBUTING**: buffer sizes, the trailing comma and the reserved words, probed again at 6.7.24.
+- **Roadmap:** the 2.2.x slots move down one (`.agnshrc` is 2.2.2), and every gate is re-checked.
+  - Two gates are closed: programs following `cd` on agnos, and a prompt on the console of a minimal
+    board (kybernet 1.13.0 with argonaut 1.21.0, on a CPU with an invariant TSC; ADR-010 is amended).
+  - `$AGNOSHI_PROMPT_CMD`, a prompt drawn by a program, is asked for and not built
+    ([issue](docs/development/issue/2026-12-21-run-agnoshi-prompt-cmd-for-commandress.md)): it waits for a
+    commandress release that draws `$AGNOSHI_MODE`.
+
+### Tests
+
+- **test_core 1137 → 1145**: where agnsh starts on agnos, and what each answer of `sys_chdir` means for a
+  `cd`. Each condition was changed in turn, and the suite failed for each.
+- **`scripts/agnos-qemu-test.py` 70 → 81 checks**, 9 of them only on agnos 1.57.18 or later:
+  - a child's `getcwd` after a `cd`, after two refused ones and after the working directory is removed;
+  - `owl` and `grep` typed with a relative operand;
+  - `cd` to a file, and that neither refused `cd` moved the shell;
+  - on the disk image, the modes of an undone file (0640), the audit log and a checkpoint entry (0600).
+- **The script no longer hangs after the last check of the session.** On agnos 1.58.2 `poweroff` ends QEMU
+  while the script still listens to it, and it took the closed connection for "nothing yet", for ever.
+
+### Verified
+
+- **Every step of `ci.yml` after the installer** under `bash -e`, on the tree, and the steps of
+  `release.yml` that build and test. Unit 1145/1145, security 26/26, parse corpus 358/358, smoke 173/173;
+  unit, security and corpus again on aarch64 under qemu-user; host-reachable coverage 302/302;
+  lint clean on all 35 files.
+- **`ci.yml` in an Ubuntu 26.04 container**, as an ordinary user, the installer step and the aarch64 tests
+  included: every step passes. The smoke test holds 164 checks there: its nine root checks need
+  `unshare -r`, which the container does not allow.
+- **agnos in QEMU (KVM), `scripts/agnos-qemu-test.py`:**
+  - 1.58.2: **81/81 at `-smp 1` and 81/81 at `-smp 4`**, with 96 complete audit records on disk.
+  - 1.57.17, which has no working directory: **72/72**.
+  - The 2.2.0 build under the same script on 1.58.2: 76/81. It fails the two checks on a removed directory
+    and the three on file modes.
+- **A minimal Linux board in QEMU**, kybernet 1.13.0 (built from its commit 30da5a5) with argonaut 1.21.0
+  and daimon 2.5.6:
+  - On a CPU with an invariant TSC (`-cpu host,migratable=no,+invtsc`), agnsh's prompt comes up on
+    `/dev/console` as 1000:1000 and answers `pwd`, `cd /etc` and a typed `grep`.
+  - Without one (plain `-cpu host`), daimon 2.5.6 exits at its start, and the board stops that session and
+    opens the emergency shell. sakshi 2.6.0 has the repair, and daimon 2.5.6 carries 2.5.10.
+- **`scripts/agnos-qemu-bench.py`**, on 1.58.2 in one boot against the 2.2.0 build: both idle at 0 ticks
+  and are BLOCKED in 90 of 100 and 90 of 99 samples, and all 20 `-c` statuses held, identical. The host
+  load was 39, so the round trips spread too widely to compare closely: `run` 165,296 → 165,222 µs per
+  line, `pipe` 331,868 → 321,724 µs.
+- **Binary sizes**, 2.2.0 on 6.7.18 → 2.2.1: x86_64 208,528 → 147,256 B, aarch64 490,960 → 405,320 B,
+  agnos 408,792 → 340,920 B. Built with each version between them, 2.2.0 drops at 6.7.20, which keeps
+  zeroed globals out of the file (x86_64 213,304 → 147,000 B).
+
+### Performance
+
+Thirty alternating runs of each bench binary, 2.2.0 on 6.7.18 against this one. The best and the median
+of every row:
+
+| | best, ns | median, ns |
+|---|---|---|
+| `parse/list_files` | 5,036 → 3,366 | 5,848 → 3,808 (−34.9 %) |
+| `parse/cd` | 3,909 → 2,600 | 4,596 → 3,028 (−34.1 %) |
+| `parse/find_files` | 5,409 → 3,532 | 6,163 → 4,040 (−34.5 %) |
+| `parse/git_status` | 3,808 → 2,372 | 4,442 → 2,866 (−35.5 %) |
+| `parse/shell_cmd` | 8,534 → 5,803 | 9,870 → 6,850 (−30.6 %) |
+| `translate/list_files` | 252 → 177 | 284 → 194 (−31.9 %) |
+| `translate/cd` | 474 → 327 | 512 → 351 (−31.4 %) |
+| `perm/classify_5` | 2,955 → 1,323 | 3,394 → 1,716 (−49.4 %) |
+| `sanitize/basename` | 103 → 63 | 117 → 70 (−40.2 %) |
+| `sanitize/safe_path` | 129 → 86 | 148 → 96 (−35.5 %) |
+| `history/add_at_cap` | 673 → 388 | 751 → 432 (−42.4 %) |
+| `security/context_new` | 5,881 → 5,822 | 7,078 → 6,480 (−8.4 %) |
+| `checkpoint/remove_4k` | 326,373 → 201,391 | 373,562 → 234,915 (−37.1 %) |
+
+The machine was loaded (a load of about 50 on 16 threads), so the comparison holds and the absolute
+figures are high. `bench-history.csv` gets no row for that reason. `agnsh -c pwd`, start to exit, is
+unchanged at 1.5 ms.
+
 ## [2.2.0] - 2026-11-02 — `cd` and `pwd`
 
 The first slot of the 2.2.x arc, the interactive shell. agnsh has a working directory

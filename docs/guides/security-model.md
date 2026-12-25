@@ -123,7 +123,7 @@ hangs, kills the shell, or reboots the machine still leaves a trace — a
 `launched` with no matching outcome *is* the signal. Refusals are recorded too,
 with `"approved":0`. `>` refuses to truncate the audit log or the history file.
 
-⛔ **On agnos, none of that held before 1.9.14.** agnos ignores `AO_APPEND`
+⛔ **On agnos, none of that held before 1.9.14.** agnos before 1.58.0 ignores `AO_APPEND`
 (`ext2_open` starts every file at position 0), and the writer relied on it, so
 each record was written at offset 0 over the previous one. Measured in QEMU on
 agnos 1.57.5 with `scripts/agnos-qemu-test.py`: a session that wrote six
@@ -144,10 +144,11 @@ existing file and typed shell lines are not checkpointed, so `undo` cannot rever
 
 What the store guarantees:
 
-- **A private folder** — `$XDG_STATE_HOME/agnoshi/checkpoints/` (default
+- **A folder of its own** — `$XDG_STATE_HOME/agnoshi/checkpoints/` (default
   `~/.local/state/agnoshi/checkpoints/`; `/.agnsh_checkpoints/` on AGNOS), under
-  the report folder's rules: 0700, and on the host refused unless it is a real
-  directory you own that nobody else can write.
+  the report folder's rules: on a Linux host 0700, and refused unless it is a real
+  directory you own that nobody else can write; on AGNOS 0755, because `mkdir`
+  takes no mode there.
 - **Entries created 0600**, exclusively and never through a symlink, and removed
   again if their write fails.
 - **Only regular files are saved**, up to 64 MiB. The source is opened read-only,
@@ -198,8 +199,9 @@ Neither target uses the documented whitelist (`build_safe_env` exists in
   `envp`); this section still said so until 2.0.2.
 - **AGNOS**: the child **inherits agnsh's entire environment**, deliberately —
   `sh_build_env_blob` walks agnsh's own envp and passes it on, clamped to
-  ≤1024 B / ≤16 entries. This is the 1.7.0 env-inheritance feature. Today that
-  environment is the kernel seed (`HOME=/`, `PWD=/`), so there is little to
+  ≤1024 B / ≤16 entries. This is the 1.7.0 env-inheritance feature. `PWD` and
+  `OLDPWD` are agnsh's own since 2.2.0 and follow `cd`; the rest is what agnsh was
+  started with, which at boot is the seed `HOME=/`. There is little to
   inherit — but it is inheritance, not filtering.
 
 ### 8. Terminal Input Paths
@@ -223,16 +225,21 @@ Neither target uses the documented whitelist (`build_safe_env` exists in
 |------|------|-----|
 | `~/.agnsh_history` | 0600 | Contains command history — may reveal secrets |
 | `~/.agnsh_audit.log` | 0600 | Forensic record — tampering breaks investigations |
+| `~/.local/state/agnoshi/checkpoints/` | 0700 / entries 0600 | Created by the first approved NL remove or move (2.1.3) |
+| `/usr/local/bin/agnsh` | 0755 | Binary — exec, not writable by users |
 
-As of 1.9.4 both are created **0600 at open** (not chmod'd afterwards — that
-sequence was itself a race), opened `O_NOFOLLOW`, and the audit log's mode is
+As of 1.9.4 the history and the audit log are created **0600 at open** (not
+chmod'd afterwards — that sequence was itself a race), opened `O_NOFOLLOW`, and the audit log's mode is
 **re-asserted on every open** rather than only at creation: a log made under a
 looser umask, restored from a backup, or copied into place used to keep whatever
 mode it had, indefinitely. The history save repairs an existing file's mode the
 same way. Since 1.9.15 both repairs go through the **open descriptor**
 (`fchmod`): a path chmod issued after the `O_NOFOLLOW` open followed a symlink
 swapped in between the two calls, re-permissioning whatever it pointed at.
-agnos has no permission bits, so there is nothing to repair there.
+agnos keeps the mode a file is created with since 1.57.18, so agnsh's files are
+0600 there as well (0644 on an older kernel). It has no call that changes a mode, so
+nothing repairs one there. Its `mkdir` takes no mode either: the report and checkpoint
+folders are 0755 on agnos.
 
 ⚠ **The audit log's path is overridable in-process, by design.**
 `audit_path_override_set` (`src/statepaths.cyr`, 1.9.10) redirects it. It exists
@@ -257,8 +264,6 @@ owns your audit trail. **It does not make `/tmp` a safe home for an audit log**:
 a same-uid process is unaffected, and the directory is still world-writable. Treat
 the fallback as degraded operation for a broken environment, not a supported
 configuration.
-| `~/.local/state/agnoshi/checkpoints/` | 0700 / entries 0600 | Created by the first approved NL remove or move (2.1.3) |
-| `/usr/local/bin/agnsh` | 0755 | Binary — exec, not writable by users |
 
 ## What Can Still Go Wrong
 
@@ -325,7 +330,8 @@ deferred them "to v1.4.0"; both were in fact closed in the 1.9.x arc):
 The v1.3.1 P(-1) audit added `scripts/lint-cstr-str.sh`. It now covers **seven**
 bug categories (A–G) — Category F (`strlen` inside an `_in_str` body) landed in
 v1.3.3 and Category G (`str_data()` handed to a path-taking syscall) in 1.9.1.
-The next free letter is **H**.
+Category **H** (1.9.10) is not a string bug: it keeps the audit log's test override
+out of `src/`. The next free letter is **I**.
 
 ⚠ **Read the blind spot before trusting a green run**: categories A/B match only
 a **literal** argument, so a cstring carried in a *variable* is invisible. That

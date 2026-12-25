@@ -71,7 +71,8 @@ verbatim, plus the input, mode, time and what happened — is written to a file:
 | Linux host | `$XDG_STATE_HOME/agnoshi/reports/`, default `$HOME/.local/state/agnoshi/reports/` (the XDG base-directory rule: a relative `XDG_STATE_HOME` is ignored); with no `HOME`, `/tmp/agnoshi-reports.<uid>/` |
 | agnos | `/.agnsh_reports/`, beside `/.agnsh_history` and `/.agnsh_audit.log` |
 
-- The folder is created 0700. Each NL line run with `-c` writes `<YYYYMMDDTHHMMSSZ>-<pid>.txt`
+- The folder is created 0700. *(2.2.1: on the host. On agnos it is 0755, because `mkdir` takes no
+  mode there.)* Each NL line run with `-c` writes `<YYYYMMDDTHHMMSSZ>-<pid>.txt`
   (0600, created exclusively, never through a symlink) and replaces `latest.txt` with the same
   content. The newest 100 reports are kept.
 - On the host the folder must be a real directory owned by the user and not writable by others;
@@ -131,6 +132,12 @@ that would run.
 > failures through 2.0.1 — `pipe()`, arm, open and launch failures, a full job table. They follow the
 > table since 2.0.2; empty pipeline stages and a missing `>` target are usage errors and keep 1.
 
+> ⚠ **Correction, 2.2.1**: the sentence on `--dry-run` holds for natural-language lines only. Every
+> line goes to the classifier there (§ 2), so a shell line that is not also natural language (`ls -la`)
+> reports `not a known command here` and 127, although it runs without the option. And 0 says that the
+> translation may run without an approval, not that it will: `--dry-run` looks no program up, and does
+> not say that `human` or `strict` would ask.
+
 ### 5. Audit
 
 The parse-time record (`audit_one_shot`: `proposed` / `needs_approval` / `blocked` /
@@ -155,7 +162,8 @@ only classify — both break scripts written against 1.x. The roadmap's 1.10.x a
 - Host programs now inherit the environment (`PATH`, `HOME`, `LANG`, …), as on agnos.
 - On the host, `ls | sort` is an error until the host gains a pipeline launcher — in 1.9.x it was
   an NL proposal.
-- The report folder is new state on disk: bounded to 100 reports, 0700/0600.
+- The report folder is new state on disk: bounded to 100 reports, 0700/0600 (the folder is 0755 on
+  agnos, § 2).
 
 ## Alternatives considered
 

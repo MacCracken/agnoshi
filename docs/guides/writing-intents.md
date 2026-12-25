@@ -110,13 +110,15 @@ fn translate_logged_in_users(intent) {
 Remember to use the `alloc + store64` pattern (ADR-002) — `Translation_new`
 handles this internally.
 
-⛔ **Since 2.0.0 a SAFE or READ_ONLY translation RUNS** ([ADR-008](../adr/008-nl-exec-contract.md)):
+⛔ **Since 2.0.0 a SAFE or READ_ONLY translation RUNS** ([ADR-008](../adr/008-nl-exec-contract.md)),
+and since 2.1.3 one in a higher tier runs on a `y` ([ADR-011](../adr/011-approval-gated-exec.md)):
 the NL path resolves its command (`$PATH` on the host, `/bin` on AGNOS) and executes it with its
 arguments as argv. So:
 
-- the command must be a program the target has — `who` is; `cd` is a shell builtin and would change
-  nothing in a child process, so `nl_verdict` refuses CHANGE_DIR, and does the same for a
-  translation routed to an MCP tool (an `echo` placeholder). Add yours there if it is not a program;
+- the command must be a program the target has — `who` is. `cd` would change nothing in a child
+  process, so `nl_launch` hands CHANGE_DIR to agnsh's own `cd` (`nl_cd`, 2.2.0), and `nl_verdict`
+  refuses a translation routed to an MCP tool (an `echo` placeholder). If yours is not a program,
+  it needs one of the two;
 - every argument must be a **cstring**: push a parser field (a Str) with `arg_cstr`, which converts
   it once (ADR-006) and keeps an absent field absent. A Str pushed as-is reaches `execve` as a
   16-byte header, not as text — nothing noticed while nothing ran them;
@@ -219,7 +221,7 @@ check("translate logged-in users perm", load64(t + 24) == PermissionLevel.READ_O
 Add a smoke test in `scripts/smoke-test.sh`:
 
 ```sh
-out=$("$BIN" -c "show logged in users" 2>&1)
+out=$("$BIN" --dry-run -c "show logged in users" 2>&1) || true
 check "parse logged in users" "Intent:" "$out"
 ```
 
@@ -245,7 +247,7 @@ Should show:
 |--------------|-----------|-----------|
 | Pure query (ls, cat, ps, uptime, free, uname) | `READ_ONLY` | No |
 | Navigation (cd, pwd, clear) | `SAFE` | No |
-| User file mod (cp, mv, touch, mkdir) | `USER_WRITE` | No |
+| User file mod (cp, mv, touch, mkdir) | `USER_WRITE` | Yes |
 | System file mod (/etc, /usr writes) | `SYSTEM_WRITE` | Yes |
 | Admin ops (apt, systemctl, kill, iptables) | `ADMIN` | Yes |
 | Destructive (rm -rf, dd, mkfs, chmod) | `BLOCKED` | Human only |
@@ -255,6 +257,7 @@ permission.
 
 ⚠ **There is no raw-shell escape hatch to fall back on.** `mode human` does not
 hand the user a shell; it adds a confirmation prompt before a program launch. A
-user who wants to run something directly uses `run /abs/path` (confirmed under
-`human`/`strict`), or, on AGNOS, a bareword `/bin/<name>`. So a too-strict
-classification is not softened by a mode — it just refuses.
+user who wants to run something directly types the program's name (`$PATH` on a
+Linux host, `/bin` on AGNOS) or `run /abs/path`, confirmed under `human`/`strict`.
+So a too-strict classification is not softened by a mode: the line asks in every
+mode, or, classified BLOCKED, never runs.

@@ -4,15 +4,16 @@
 # left, for `cd -`, and once it has changed directory its children get PWD and OLDPWD as they are now
 # (host_environ_envp), not as agnsh was started with.
 #
-# agnos: there is no cwd syscall, and none is to be added — "CWD is userland-owned: agnsh tracks its
-# own CWD and passes absolute paths to every syscall" (agnos userland ABI § 3.2; a relative name is
-# rooted at /). So agnsh keeps it here, seeded from $PWD (kybernet's seed is /). It resolves its own
-# relative paths against it — a `cd` target, a `>` target, the paths a natural-language translation
-# names — and exports PWD and OLDPWD to its children (sh_build_env_blob).
-# ⚠ A program's own relative operands are the program's to resolve. kriya and owl do not read $PWD
-# for them (checked at 2.2.0; roadmap § Gated), so on agnos a typed `ls notes` still means /notes.
+# agnos: the kernel's too since agnos 1.57.18 (chdir#112, getcwd#113), which resolves every relative
+# path a syscall takes from it and hands it to children. `cd` is sys_chdir. agnsh keeps the path as
+# well, in g_cwd: an older kernel has no working directory (sys_chdir is -38 there), so on those
+# agnsh's own copy is the only one. On both it resolves its own relative paths — a `cd` target, a `>`
+# target, the paths a natural-language translation names — and exports PWD and OLDPWD to its children
+# (sh_build_env_blob), which is what puts a child on 1.57.18 or later in the same directory.
+# ⚠ A program's own relative operands are the program's to resolve, by the kernel's working directory:
+# a typed `ls notes` follows `cd` from agnos 1.57.18, and still means /notes before it.
 
-var g_cwd = 0;       # agnos: the tracked working directory, absolute and normalized; 0 until first use
+var g_cwd = 0;       # agnos: the working directory, absolute and normalized; 0 until first use
 var g_oldpwd = 0;    # both targets: the directory before the last successful cd; 0 until one
 
 # `path` (absolute: it starts with /) normalized: `.` dropped, `..` removes the component before it
@@ -62,14 +63,37 @@ fn cwd_join(base, path) {
     return cwd_normalize(str_cat3_cstr(base, "/", path));
 }
 
-# The working directory, absolute: the kernel's on the host (0 when getcwd fails), the tracked one on
-# agnos (from $PWD at first use when it is absolute, otherwise /).
+# Where agnsh starts on agnos: the kernel's working directory when it has one (`n`, sys_getcwd's
+# answer for `buf`, is its length), otherwise $PWD (`pwd`, or 0) when that is absolute, otherwise /.
+# Outside the #ifdef so the host tests reach it.
+fn cwd_agnos_start(n, buf, pwd) {
+    if (n > 0) {
+        var k = cwd_normalize(buf);
+        if (k != 0) { return k; }
+    }
+    if (pwd != 0) {
+        var p = cwd_normalize(pwd);
+        if (p != 0) { return p; }
+    }
+    return "/";
+}
+
+# Whether a `cd` on agnos moves to `abs`, from `r`, sys_chdir's answer for it: 0 is a move, and -38 is
+# a kernel before 1.57.18, which has no working directory to change, so there agnsh looks for itself.
+# Any other answer is the kernel's refusal. Outside the #ifdef so the host tests reach it.
+fn cwd_agnos_moves(abs, r) {
+    if (r == 0) { return 1; }
+    if (r == 0 - 38) { return is_dir(str_from(abs)); }
+    return 0;
+}
+
+# The working directory, absolute: asked of the kernel on the host (0 when getcwd fails), and the one
+# agnsh keeps on agnos (cwd_agnos_start at first use).
 fn cwd_get() {
     #ifdef CYRIUS_TARGET_AGNOS
     if (g_cwd == 0) {
-        var pwd = getenv("PWD");
-        if (pwd != 0) { g_cwd = cwd_normalize(pwd); }
-        if (g_cwd == 0) { g_cwd = "/"; }
+        var kbuf[4096];
+        g_cwd = cwd_agnos_start(sys_getcwd(&kbuf, 4096), &kbuf, getenv("PWD"));
     }
     return g_cwd;
     #endif
@@ -143,7 +167,9 @@ fn sh_cd(arg) {
     var old = cwd_get();
     #ifdef CYRIUS_TARGET_AGNOS
     var abs = cwd_join(old, target);
-    if (abs == 0 || is_dir(str_from(abs)) == 0) {
+    var moves = 0;
+    if (abs != 0) { moves = cwd_agnos_moves(abs, sys_chdir(abs)); }
+    if (moves == 0) {
         eprint_str(str_from("cd: "));
         eprint_str(str_from(target));
         eprintln_cstr(": not a directory");

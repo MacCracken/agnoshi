@@ -14,9 +14,9 @@
 #
 # ⚠ The console has to be one the uid can open. On a kybernet board devtmpfs makes /dev/console
 # root:root 0600 (no udev), and argonaut runs the default agnoshi as 1000:1000. kybernet's agnos-init
-# grants it to group 1000, mode 0660 (kybernet, unreleased after 1.12.0), and argonaut starts agnoshi
-# after agnos-init in BOOT_DESKTOP, and in BOOT_MINIMAL from its next release. Where nothing grants it,
-# the open fails with -EACCES, and agnsh says why on stderr and exits 1 rather than reading EOF.
+# grants it to group 1000, mode 0660 (kybernet 1.13.0), and argonaut starts agnoshi after agnos-init in
+# BOOT_DESKTOP, and in BOOT_MINIMAL from 1.21.0. Where nothing grants it, the open fails with -EACCES,
+# and agnsh says why on stderr and exits 1 rather than reading EOF.
 #ifndef CYRIUS_TARGET_AGNOS
 
 var CONSOLE_PATH = "/dev/console";

@@ -1,4 +1,4 @@
-.TH AGNSH 1 "November 2026" "agnoshi 2.2.0" "User Commands"
+.TH AGNSH 1 "December 2026" "agnoshi 2.2.1" "User Commands"
 .SH NAME
 agnsh \- AI-native natural language shell for AGNOS
 .SH SYNOPSIS
@@ -10,8 +10,9 @@ agnsh \- AI-native natural language shell for AGNOS
 .B agnsh
 is a shell that also understands natural language. A line whose first word
 is a program runs as that program; anything else is read as natural
-language, classified, reported, and \(em if its translation is SAFE or
-READ_ONLY \(em run.
+language, classified, reported, and run: at once if its translation is SAFE
+or READ_ONLY, and only after a y if it changes something (see
+.BR "WHAT RUNS" ).
 .PP
 Without arguments, starts an interactive shell. The prompt carries the
 current mode (e.g.
@@ -145,9 +146,11 @@ or standard input and output on
 .I /dev/null
 with no console to open.
 .PP
-Under
 .B --dry-run
-the status is 0 for a line that would run.
+reads every line as natural language and looks no program up. The status is
+0 for a natural-language line that may run without an approval, and 126 or
+127 as above otherwise. A shell line that is not also natural language, such
+as ls \-la, gives 127, although it runs without the option.
 .SH BUILTINS
 .TP
 .B help
@@ -166,10 +169,12 @@ Show command history.
 Change the working directory: to \fIDIR\fR, to
 .B $HOME
 with no argument or ~, or back to the previous one with -, which is
-printed. On AGNOS, where there is no kernel working directory, agnsh keeps
-its own: it resolves its own relative paths against it (a > target, a
-natural-language path) and passes it to programs as
+printed. It is the working directory of the programs agnsh starts, and is
+passed to them as
 .BR PWD .
+AGNOS kernels before 1.57.18 have no working directory: there agnsh resolves
+its own relative paths against it (a > target, a natural-language path), and
+a program's own relative operands are taken from /.
 Exits 1 when the directory cannot be entered.
 .TP
 .B pwd
@@ -201,7 +206,7 @@ No state change (echo, help).
 System queries (ls, cat, ps).
 .TP
 .B USER_WRITE
-Modifies user files (cp, mv, touch).
+Modifies user files (cp, mv, touch; requires approval).
 .TP
 .B SYSTEM_WRITE
 Modifies system paths (requires approval).
@@ -224,7 +229,7 @@ exit_code (JSON null when the record describes something that never ran).
 .I result
 comes from one of two disjoint sets \(em parse-time (proposed,
 needs_approval, blocked, needs_llm, needs_exec, rejected_safety) or
-exec-time (launched, executed, failed, error, denied).
+exec-time (approved, launched, executed, failed, error, denied, timed_out).
 .TP
 .I $XDG_STATE_HOME/agnoshi/reports/
 The report folder (default
@@ -236,9 +241,10 @@ named
 .IR YYYYMMDDTHHMMSSZ - pid .txt ,
 a copy in
 .IR latest.txt ,
-the newest 100 kept. The folder is 0700 and each report 0600; on a Linux
-host agnsh refuses a folder that is a symlink, belongs to another user or
-is writable by others.
+the newest 100 kept. On a Linux host the folder is 0700 and each report
+0600, and agnsh refuses a folder that is a symlink, belongs to another user
+or is writable by others. On AGNOS the folder is 0755, and a report is 0600
+from AGNOS 1.57.18 (0644 before).
 .PP
 When
 .B $HOME

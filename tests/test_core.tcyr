@@ -283,6 +283,16 @@ fn _t_cwd() {
     check("cwd_resolve joins the working directory", streq(cwd_resolve("rel"), str_cat3_cstr(orig, "/", "rel")) == 1
       || streq(orig, "/") == 1);
     check("path_arg_cstr passes a host path as given", streq(path_arg_cstr(str_from("rel/x")), "rel/x") == 1);
+    # Where agnsh starts on agnos: the kernel's directory (an answer above 0 is its length), then $PWD
+    # when it is absolute, then /. -38 is sys_getcwd's answer on a kernel before 1.57.18.
+    check("agnos start: the kernel's directory comes before $PWD", streq(cwd_agnos_start(4, "/etc", "/x"), "/etc") == 1
+      && streq(cwd_agnos_start(1, "/", "/x"), "/") == 1);
+    check("...$PWD, normalized, when the kernel has none", streq(cwd_agnos_start(0 - 38, "/etc", "/x/../y"), "/y") == 1
+      && streq(cwd_agnos_start(0, "/etc", "/y"), "/y") == 1);
+    check("...and / when $PWD is unset or relative", streq(cwd_agnos_start(0 - 38, "", 0), "/") == 1
+      && streq(cwd_agnos_start(0 - 38, "", "rel"), "/") == 1);
+    check("...an answer that is no absolute path is not taken", streq(cwd_agnos_start(3, "rel", "/y"), "/y") == 1
+      && streq(cwd_agnos_start(3, "rel", 0), "/") == 1);
 
     var cdir = tmp_state_path("agnsh_selftest_cwd");
     var cfile = str_cat3_cstr(cdir, "/", "afile");
@@ -292,6 +302,15 @@ fn _t_cwd() {
     _t_write_cstr(cfile, "x\n");
     var cerr = tmp_state_path("agnsh_selftest_cwderr");
     var cout = tmp_state_path("agnsh_selftest_cwdout");
+    # What sys_chdir's answer means for a `cd` on agnos: the kernel's word when it has a working
+    # directory, agnsh's own look when it has none (-38).
+    check("agnos cd: 0 from sys_chdir is a move, and agnsh does not look again", cwd_agnos_moves(cdir, 0) == 1
+      && cwd_agnos_moves("/nonexistent/agnsh/selftest", 0) == 1);
+    check("...any other answer is not, even for a directory", cwd_agnos_moves(cdir, 0 - 1) == 0
+      && cwd_agnos_moves(cdir, 0 - 14) == 0 && cwd_agnos_moves(cdir, 1) == 0);
+    check("...and on a kernel without one, a directory is", cwd_agnos_moves(cdir, 0 - 38) == 1);
+    check("...a file or a missing path is not", cwd_agnos_moves(cfile, 0 - 38) == 0
+      && cwd_agnos_moves("/nonexistent/agnsh/selftest", 0 - 38) == 0);
     check("before any cd, children get the environment as it was", host_environ_envp() != 0
       && g_oldpwd == 0);
     var c1 = sh_cd(cdir);

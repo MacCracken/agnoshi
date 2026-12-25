@@ -6,8 +6,9 @@ Natural language inputs and their translations.
 > (`tests/test_parse_corpus.tcyr` reads this table). A line reaches the parser only when it is
 > not a shell line ([ADR-007](../adr/007-input-classification.md)): on AGNOS, a line whose first
 > word is a program in `/bin` runs that program instead — `find files named foo` runs kriya's
-> `find` — and a line with `|` or `>` is a pipeline or redirect. On the Linux host every line
-> reaches the parser today; 2.0.0 gives the host the same `PATH` lookup.
+> `find` — and a line with `|` or `>` is a pipeline or redirect. A Linux host does the same with
+> a program on `$PATH` since 2.0.0 — there `install vim` runs coreutils' `install` — and refuses a
+> line with `|`, `>` or a trailing `&`. `agnsh -n -c "…"` shows how the parser reads any line.
 
 ## Filesystem
 
@@ -104,15 +105,27 @@ Anything not matched falls to SHELL_COMMAND (tag 15) and is classified by
 ⚠ **SHELL_COMMAND is never run as natural language.** It is the fall-through for
 a line whose first word is not a program here — shell-first dispatch
 ([ADR-007](../adr/007-input-classification.md)) would already have run one that
-is. Since 2.0.0 the rows above whose translation is SAFE or READ_ONLY **run**
-(`ls`, `cat`, `grep`, `find`, `ps`, `df`, `free`, `git status`, …); the rest are
-reported and not run ([ADR-008](../adr/008-nl-exec-contract.md)).
+is.
+
+What happens to the rows above:
+
+- **SAFE or READ_ONLY: it runs** (`ls`, `cat`, `grep`, `find`, `ps`, `df`, `free`,
+  `git status`, …), since 2.0.0 ([ADR-008](../adr/008-nl-exec-contract.md)). `cd`
+  runs agnsh's own builtin since 2.2.0.
+- **Anything that changes something asks first**, `[y/N]` on stderr in every mode,
+  and runs only on a `y`, since 2.1.3 ([ADR-011](../adr/011-approval-gated-exec.md)):
+  `mkdir`, `cp`, `mv`, `rm`, `kill`, `apt`, `systemctl`, `useradd`, a firewall
+  change, `git commit`, `git push`, … That holds for every such row, whether or not
+  it says "requires approval".
+- **BLOCKED never runs**: a recursive remove, for example.
+- **agnsh running as root on a Linux host** runs none of them (2.0.2).
 
 ## Try It
 
 ```bash
+# -n (--dry-run) prints the classification and runs nothing. Without it these lines run.
 for cmd in "show me all files" "git status" "install vim" "remove old.log"; do
     echo "=== $cmd ==="
-    agnsh -c "$cmd"
+    agnsh -n -c "$cmd"
 done
 ```

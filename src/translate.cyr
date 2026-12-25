@@ -10,10 +10,10 @@ fn arg_cstr(s) {
     if (s == 0) { return 0; }
     return str_cstr(s);
 }
-# A path argument (2.2.0, ADR-012). On agnos it is resolved against agnsh's own working directory:
-# there is no kernel cwd, and a relative name would be rooted at / (agnos userland ABI § 3.2), so
-# without this the program and a checkpoint of the same line would see different files. On the host
-# it is passed as given: the program inherits the real working directory.
+# A path argument (2.2.0, ADR-012). On agnos it is resolved against agnsh's own working directory: a
+# kernel before 1.57.18 has none, and roots a relative name at /, so without this the program and a
+# checkpoint of the same line would see different files. On the host it is passed as given: the
+# program inherits the real working directory.
 fn path_arg_cstr(s) {
     if (s == 0) { return 0; }
     #ifdef CYRIUS_TARGET_AGNOS
@@ -79,7 +79,7 @@ fn translate_find_files(intent) {
     } else {
         var fdir = ".";
         #ifdef CYRIUS_TARGET_AGNOS
-        fdir = cwd_get();                      # agnos: "." would be rooted at / (ADR-012)
+        fdir = cwd_get();                      # agnos: an old kernel would root "." at / (ADR-012)
         #endif
         vec_push(args, fdir);
     }

@@ -12,8 +12,8 @@
 # harnesses (agnos/scripts/harness/) exercise its launch paths. What this repo lacked was a test of
 # its own there: CI builds the agnos target and cannot run it, and nothing in either repo read the
 # audit log agnsh writes on agnos back. Its first run (1.9.14) found that log overwriting itself:
-# agnos ignores AO_APPEND, and a session's whole trail came back as its last record plus the torn
-# tails of longer ones.
+# agnos ignored AO_APPEND (it honours it from 1.58.0), and a session's whole trail came back as its
+# last record plus the torn tails of longer ones.
 #
 # Usage:
 #   python3 scripts/agnos-qemu-test.py                 # build agnsh from this tree, then test it
@@ -164,8 +164,13 @@ else:
 if not os.path.exists(agnsh):
     die("no agnsh binary at " + agnsh)
 kver = re.search(rb"AGNOS kernel v([0-9.]+)", open(KERNEL, "rb").read())
+if not kver:
+    die("no version string in " + KERNEL)
+# 2.2.1: from 1.57.18 agnos has a working directory per process (chdir#112, getcwd#113) and stores the
+# mode a file is created with. agnsh runs on 1.57.7 or later, so the checks that need either say so.
+K1718 = tuple(int(n) for n in kver.group(1).decode().split(".")) >= (1, 57, 18)
 p("agnsh under test:", agnsh)
-p("agnos kernel:    ", kver.group(1).decode() if kver else "(version string not found)", "-", KERNEL)
+p("agnos kernel:    ", kver.group(1).decode(), "-", KERNEL)
 
 # ---- image: gnoboot + kernel on the ESP; a copy of agnos's rootfs, plus fixtures, as ext2 ----
 subprocess.run(["cp", "-a", ROOTFS, SEED], check=True)
@@ -177,8 +182,9 @@ for stale in (".agnsh_audit.log", ".agnsh_history"):          # every run starts
     except FileNotFoundError:
         pass
 build_sleeper(os.path.join(SEED, "bin/sleeper"))
-# 2.2.0: a child that prints the PWD / OLDPWD it was started with (tests/agnos_envprint.cyr). kriya's
-# `env` reads /proc/self/environ, which agnos has not got, so it cannot show what agnsh passed.
+# 2.2.0: a child that prints the PWD / OLDPWD it was started with, and since 2.2.1 the kernel's
+# working directory (tests/agnos_envprint.cyr). kriya's `env` reads /proc/self/environ, which agnos has
+# not got, so it cannot show what agnsh passed.
 r = subprocess.run(["cyrius", "build", "--agnos", "tests/agnos_envprint.cyr", os.path.join(SEED, "bin/envprint")],
                    cwd=REPO, env=dict(os.environ, CYRIUS_NO_WARN_SHADOW_LIB="1"),
                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -201,10 +207,13 @@ shutil.rmtree(os.path.join(SEED, CKPT.lstrip("/")), ignore_errors=True)
 os.makedirs(os.path.join(SEED, CWD_DIR.lstrip("/")), exist_ok=True)               # 2.2.0
 with open(os.path.join(SEED, CWD_DIR.lstrip("/"), "inside.txt"), "w") as f:
     f.write("CWD-INSIDE\n")
+with open(os.path.join(SEED, "inside.txt"), "w") as f:       # 2.2.1: what the same name is at /
+    f.write("CWD-ROOT\n")
 for name, body in (("gated-a.txt", "GATED-A\n"), ("gated-b.txt", "GATED-B\n"),
                    ("gated-c.txt", "GATED-C\n")):                                   # 2.1.3 / 2.1.4
     with open(os.path.join(SEED, name), "w") as f:
         f.write(body)
+os.chmod(os.path.join(SEED, "gated-c.txt"), 0o640)           # 2.2.1: undo puts the mode back too
 with open(os.path.join(SEED, "redir-target.txt"), "w") as f:  # a planted symlink points here
     f.write("REDIRECT-TARGET-ORIGINAL\n")
 os.symlink("/redir-target.txt", os.path.join(SEED, "redir-link"))
@@ -312,9 +321,13 @@ GATED_NO = "remove /gated-b.txt"
 # 2.1.4: a second approved remove, then `undo` -- which puts back the newest group (this one), and
 # leaves /gated-a.txt's entry in the store, where the disk check reads it.
 GATED_UNDO = "remove /gated-c.txt"
-# 2.2.0: agnsh's own working directory (ADR-012). agnos has no cwd syscall, so agnsh tracks it, resolves
-# its own paths against it -- a `>` target, an NL translation's path -- and exports PWD to children.
+# 2.2.0: the working directory (ADR-012). agnsh resolves its own paths against it -- a `>` target, an NL
+# translation's path -- and exports PWD to children. Since 2.2.1 `cd` is the kernel's chdir#112 where
+# there is one, so a typed program's relative operand follows it (GONE: even when the directory is
+# removed, and PWD= names nothing the kernel could start the child in).
 CWD_SHOW = "show contents of inside.txt"
+CWD_TYPED = ("owl -p inside.txt", "grep CWD inside.txt")
+GONE = "/cwdgone"
 REDIR_OK = "echo hello-redirect > /out.txt"
 REDIR_AUDIT = "echo pwned > " + AUDIT
 REDIR_LINK = "echo pwned > /redir-link"
@@ -349,9 +362,11 @@ try:
     mon.settimeout(1.0)
 
     def drain():
+        # An empty read is QEMU gone, not "nothing yet": on agnos 1.58.2 `poweroff` ends it before this
+        # read, and the loop then never returned (2.2.1).
         try:
-            while True:
-                mon.recv(65536)
+            while mon.recv(65536):
+                pass
         except OSError:
             pass
 
@@ -439,11 +454,34 @@ try:
     seg = run_wait("run /bin/envprint", "] >", timeout=40)
     check("a child gets PWD=" + CWD_DIR + ", and OLDPWD",
           "ENVPRINT-PWD=" + CWD_DIR in seg and "ENVPRINT-OLDPWD=/" in seg)
+    if K1718:
+        check("...and starts in it: the kernel's getcwd agrees", "ENVPRINT-CWD=" + CWD_DIR + "\n" in seg.replace("\r", ""))
+        for line in CWD_TYPED:
+            seg = run_wait(line, "] >", timeout=40)
+            check(f"a typed program's relative operand follows cd: {line!r}",
+                  "CWD-INSIDE" in seg and "CWD-ROOT" not in seg)
     seg = run_wait("cd /no-such-dir", "] >")
     check("cd to a missing directory says so", "cd: /no-such-dir: not a directory" in seg)
+    seg = run_wait("cd inside.txt", "] >")
+    check("cd to a file says so", "cd: inside.txt: not a directory" in seg)
+    seg = run_wait("pwd", "] >")
+    check("...and neither moved", "\n" + CWD_DIR + "\n" in seg.replace("\r", ""))
+    if K1718:
+        seg = run_wait("run /bin/envprint", "] >", timeout=40)
+        check("...in the kernel either", "ENVPRINT-CWD=" + CWD_DIR + "\n" in seg.replace("\r", ""))
     run_wait("cd ..", "] >")
     seg = run_wait("pwd", "] >")
     check("cd .. goes up, to /", "\n/\n" in seg.replace("\r", "") or "\n/\r" in seg)
+    if K1718:
+        run_wait("mkdir " + GONE, "] >", timeout=40)
+        run_wait("cd " + GONE, "] >")
+        run_wait("rmdir " + GONE, "] >", timeout=40)
+        seg = run_wait("run /bin/envprint", "] >", timeout=40)
+        check("a removed working directory: the child is still there, not at /",
+              "ENVPRINT-CWD=" + GONE + "\n" in seg.replace("\r", ""))
+        seg = run_wait("owl -p inside.txt", "] >", timeout=40)
+        check("...so a relative name finds nothing, and not /'s file of that name", "CWD-ROOT" not in seg)
+        run_wait("cd /", "] >")
 
     # ---- 2. redirection ----
     # Control first: a plain open FOLLOWS the planted symlink, so a later refusal to redirect onto
@@ -615,6 +653,16 @@ def debugfs(cmd):
 
 check("the approved file is gone from the disk", "File not found" in debugfs("stat /gated-a.txt"))
 check("the undone file is back on the disk, with its bytes", "GATED-C" in debugfs("cat /gated-c.txt"))
+
+
+def mode_of(path):
+    m = re.search(r"Mode:\s+(\d+)", debugfs("stat " + path))
+    return m.group(1) if m else None
+
+
+if K1718:
+    check("...and its permission bits (0640)", mode_of("/gated-c.txt") == "0640")
+    check("the audit log was created 0600", mode_of(AUDIT) == "0600")
 check("the relative redirect wrote " + CWD_DIR + "/out.txt", "cwd-redirect" in debugfs("cat " + CWD_DIR + "/out.txt"))
 check("the NL read in " + CWD_DIR + ": proposed, launched, executed",
       results_for(CWD_SHOW) == ["proposed", "launched", "executed"])
@@ -625,6 +673,8 @@ check("the declined file is still there", "File not found" not in debugfs("stat 
 ck = [w for w in debugfs("ls " + CKPT).split() if w.endswith(".ckpt")]
 check(f"one checkpoint entry left in {CKPT}: undo took its own, not /gated-a.txt's", len(ck) == 1)
 entry = debugfs("cat " + CKPT + "/" + ck[0]) if ck else ""
+if K1718:
+    check("...created 0600", bool(ck) and mode_of(CKPT + "/" + ck[0]) == "0600")
 check("...holding the removed file: its header and its bytes",
       "op: remove" in entry and "path: /gated-a.txt" in entry and "GATED-A" in entry)
 

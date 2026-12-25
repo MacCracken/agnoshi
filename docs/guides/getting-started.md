@@ -19,7 +19,7 @@ The install script places:
 ### Verify
 
 ```bash
-agnsh --version    # "agnoshi 2.0.3"
+agnsh --version    # "agnoshi 2.2.1"
 agnsh --help       # usage summary
 man agnsh          # full reference
 ```
@@ -31,7 +31,7 @@ current mode (default is `[ASSIST]`):
 
 ```
 $ agnsh
-agnoshi 2.2.0
+agnoshi 2.2.1
 AI-native shell -- type a natural-language command, or 'exit' to quit.
 Built-ins: help, version, mode, history, cd, pwd, undo, clear, exit
 Run: a program's name, or run /abs/path   (pipelines, > and & are AGNOS-only)
@@ -40,10 +40,12 @@ Run: a program's name, or run /abs/path   (pipelines, > and & are AGNOS-only)
 Intent: 0  Command: ls
   Risk: [LOW]
 .  ..  notes.txt  old  todo.md
-[ASSIST] > please install the vim package
+[ASSIST] > please install vim
 Intent: 14  Command: apt
   Risk: [HIGH]
-  Approval required -- not executed (no approval prompt in this build)
+  Approval required -- asks before it runs
+  ⚠ [HIGH] approve: /usr/bin/sudo -n /usr/bin/apt install -y vim ? [y/N] n
+  (declined)
 [ASSIST] > rm -rf /tmp/demo/old
   ⚠ BLOCKED: run /usr/bin/rm -rf /tmp/demo/old ? [y/N] n
   (aborted)
@@ -51,14 +53,14 @@ Intent: 14  Command: apt
 Mode -> STRICT
 [STRICT] > history
   1  show me all files in /tmp/demo
-  2  please install the vim package
+  2  please install vim
   3  rm -rf /tmp/demo/old
 [STRICT] > exit
 bye
 ```
 
 The first line is read-only, so it runs. The second would install software, so it is
-reported and not run. The third starts with a program's name, so it is your own shell
+reported and runs only on a `y`. The third starts with a program's name, so it is your own shell
 line — but a BLOCKED one, so it asks first, and anything but `y` declines. (`install vim`
 on its own would run `/usr/bin/install`: a sentence that starts with a program's name is
 that program's command line.)
@@ -69,7 +71,7 @@ Or run a single command:
 agnsh -c "show me all files in /tmp"
 ```
 
-The output carries `Intent: <tag>  Command: <cmd>` plus a `Risk: [LOW|MED|HIGH|CRIT]` line and, when appropriate, a `Hint:` line explaining why a particular input isn't directly runnable (LLM-routed question, pipeline without an exec wire-up yet, or a translator safety-check rejection).
+With `-c`, stdout is the program's own output. What agnsh understood goes to a report in `~/.local/state/agnoshi/reports/`, and `agnsh -n -c "…"` prints it instead of running the line: `Intent: <tag>  Command: <cmd>`, a `Risk: [LOW|MED|HIGH|CRIT]` line and, when the line cannot run, a `Hint:` line that says why (for example a question, which has no LLM behind it, a multi-step request, or arguments the safety checks refused).
 
 ## Operating Modes
 
@@ -90,9 +92,8 @@ an error — it will not silently fall back.
 mode disables classification — every mode classifies, reports risk and writes an
 audit record. What `human` / `strict` add is a **confirmation prompt before
 every launch** — a typed program, `run`, or a natural-language line that runs.
-There is no interactive approval prompt for permission tiers yet: a USER_WRITE,
-SYSTEM_WRITE or ADMIN translation prints `Approval required` and is not executed
-(see below).
+A USER_WRITE, SYSTEM_WRITE or ADMIN translation asks for approval in every mode,
+once (see *Approval, and undo* below).
 
 ## Permission Levels
 
@@ -100,7 +101,7 @@ Every command is classified before execution:
 
 - **SAFE** — cd, echo, help (no state change)
 - **READ_ONLY** — ls, cat, ps, grep (read-only)
-- **USER_WRITE** — cp, mv, touch, mkdir (modifies user files)
+- **USER_WRITE** — cp, mv, touch, mkdir (modifies user files; requires approval)
 - **SYSTEM_WRITE** — writes to /etc, /usr, /bin (requires approval)
 - **ADMIN** — apt, systemctl, kill, iptables (requires sudo + approval)
 - **BLOCKED** — rm -rf, dd, mkfs, chmod (never allowed for AI)
@@ -119,13 +120,13 @@ Every action is recorded as a JSON line in `~/.agnsh_audit.log`:
 `result` comes from one of **two disjoint sets**, so a single `jq select` can
 separate what the shell *decided* from what it *did*:
 
-**Parse-time** (nothing ran): `proposed` · `needs_approval` (HIGH-risk) ·
+**Parse-time** (what agnsh decided): `proposed` · `needs_approval` (it changes something, so it asks) ·
 `blocked` · `needs_llm` (question; no LLM wired) · `needs_exec` ·
 `rejected_safety` (a translator refused path traversal, shell metacharacters, a
 leading-dash argument, …).
 
-**Exec-time** (something ran, or was refused before running): `launched` ·
-`executed` · `failed` · `error` · `denied`. These carry `exit_code`; the
+**Exec-time** (something ran, or was refused before running): `approved` · `launched` ·
+`executed` · `failed` · `error` · `denied` · `timed_out`. These carry `exit_code`; the
 parse-time ones carry `exit_code: null`.
 
 A `launched` line is written **before** the child starts, so a program that hangs
@@ -146,8 +147,8 @@ Since 2.0.0 ([ADR-008](../adr/008-nl-exec-contract.md)):
 
 - **Natural language runs when it is read-only.** Typing `show me all files`
   prints the translation and its risk, then runs `ls`. A SAFE or READ_ONLY
-  translation runs; a USER_WRITE, SYSTEM_WRITE or ADMIN one prints
-  `Approval required -- not executed`; a BLOCKED one never runs.
+  translation runs; a USER_WRITE, SYSTEM_WRITE or ADMIN one asks first and runs
+  on a `y` (2.1.3, below); a BLOCKED one never runs.
 - **A program's name runs the program** (shell-first,
   [ADR-007](../adr/007-input-classification.md)): `ls -la` runs `ls`. On a Linux
   host the program is found on `$PATH`; on AGNOS in `/bin`. So a sentence that

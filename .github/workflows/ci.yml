@@ -25,9 +25,12 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install Cyrius toolchain
-        # Pipe the upstream installer (mirrors patra's CI) instead of a raw
-        # `curl -sLO | tar xzf` of the release asset. The direct download was
-        # silent (`-s`, no `-f`): cyrius cuts releases in bursts, so a freshly
+        # Download the upstream installer, then run it (2.2.1): piped into sh, a
+        # download that failed ran nothing and the step still passed, because a
+        # pipe's status is its last command's. It retries a dropped connection.
+        #
+        # The installer, not a raw `curl -sLO | tar xzf` of the release asset: that
+        # was silent (`-s`, no `-f`). cyrius cuts releases in bursts, so a freshly
         # bumped pin can have its git tag published minutes before its tarball
         # asset finishes uploading (6.0.87: tag at 20:13Z, assets at 20:20Z).
         # In that window curl saved GitHub's 404 HTML and `tar` died three steps
@@ -38,8 +41,9 @@ jobs:
           set -e
           CYRIUS_VERSION="$(grep -oP '(?<=^cyrius = ")[^"]+' cyrius.cyml)"
           echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
+          curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
+            https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh
+          CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh"
           echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
           echo "CYRIUS_HOME=$HOME/.cyrius" >> "$GITHUB_ENV"
 

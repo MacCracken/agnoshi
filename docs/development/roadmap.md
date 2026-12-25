@@ -13,13 +13,16 @@
 >   6.7.18 pin) and 2.1.2 (kybernet's console P1) followed.
 > - The skipped 2.0.x slots opened 2.1.x at 2.1.3, and the interactive shell and hoosh arcs moved
 >   down one minor each. 2.1.x closed at 2.1.4 (`undo`).
+> - 2.2.1 took the cyrius 6.7.24 pin and `cd` on agnos's own working directory, and pushed the 2.2.x
+>   slots down one.
 >
 > **Cite a slot by arc and title** — `roadmap 2.2.x — .agnshrc` — never by patch number
 > alone: titles survive a renumber. References name functions and files, not line numbers.
 >
-> Verified against `src/` and the sibling repos on **2026-11-02**. The tree was at 2.1.2 (cyrius
-> 6.7.18), with agnos 1.57.14 (itself on cyrius 6.6.20), puka 0.6.25 and hoosh 2.8.1. Every gate was
-> re-checked at the 6.7.18 pin, and none opened or closed since 2.0.4.
+> Verified against `src/` and the sibling repos on **2026-12-24**, at 2.2.1 (cyrius 6.7.24), with agnos
+> 1.58.2, puka 0.7.4, hoosh 3.0.2, argonaut 1.21.0 and kybernet 1.13.0. Every gate was re-checked at the
+> 6.7.24 pin: a typed program following `cd` on agnos has shipped, the console gate (kybernet and
+> argonaut) is closed, and the rest stand.
 
 ## How this file is organised
 
@@ -36,7 +39,7 @@
 
 | Arc | Theme | Next up | Gate |
 |---|---|---|---|
-| **2.2.x** | Interactive shell — `cd`, an rc file, a line editor | **2.2.1** — `.agnshrc` (`cd` / `pwd` shipped in 2.2.0) | host: none; agnos pieces gated |
+| **2.2.x** | Interactive shell — `cd`, an rc file, a line editor | **2.2.2** — `.agnshrc` (`cd` / `pwd` shipped in 2.2.0) | host: none; agnos pieces gated |
 | **2.3.x** | hoosh / LLM — answer questions, suggest commands | **2.3.0** — hoosh client (host) | none — agnos's socket adapter shipped in cyrius 6.6.7, not yet run by agnsh |
 
 **agnoshi's premise — natural language becomes execution — is shipped.** The NL execution arc closed
@@ -59,9 +62,9 @@ timeout.
   (`WAIT_BLOCK`; `SPAWN_F_CLEANFD` is 1.57.6), and 1.57.8 for a PTY-hosted shell to wait in the kernel.
 - **Linux host:** programs run through `src/run_host.cyr`, a `$PATH` lookup and an argv launcher
   behind `run`, barewords and NL exec. The host refuses `|`, `>` and `&` (2.0.0).
-- **The working directory:** since 2.2.0 the host's is the kernel's, and agnos's is agnsh's own
-  (agnos has no cwd syscall; [ADR-012](../adr/012-working-directory.md)). agnsh resolves its own paths
-  against it there, but a typed program's relative operands are the program's to resolve (§ Gated).
+- **The working directory:** the kernel's on both targets, on agnos since 1.57.18 (2.2.1,
+  [ADR-012](../adr/012-working-directory.md)). An older agnos has none: there agnsh keeps its own and
+  resolves its own paths against it, and a typed program's relative operands are taken from `/`.
 - **Host console sessions:** since 2.1.2, an interactive agnsh started with `/dev/null` on stdin and
   stdout (a kybernet service) runs on `/dev/console`, with no controlling terminal
   ([ADR-010](../adr/010-console-without-ownership.md)).
@@ -76,7 +79,7 @@ on the other.
 The shell as a daily driver. The host halves are unblocked; the agnos halves are agnsh-owned work or
 sit on userland components, not on the kernel.
 
-### 2.2.1 — `.agnshrc`
+### 2.2.2 — `.agnshrc`
 
 A startup file sourced at launch (default mode, aliases, history size), named to match the `.agnsh_*`
 state files.
@@ -87,21 +90,22 @@ state files.
   - Open it `O_NOFOLLOW`, like the state files.
   - Say what it cannot do.
 
-### 2.2.2 — `completion.cyr` stdlib sweep
+### 2.2.3 — `completion.cyr` stdlib sweep
 
-The pre-flight for 2.2.4; no live-binary change.
+The pre-flight for 2.2.5; no live-binary change.
 
 - `CompletionEngine_new` pushes cstring literals. `completion_search_vec` then calls
   `str_starts_with` on the same elements that `streq` treats as cstrings, and `str_starts_with` is
   Str-typed: it reads `load64(s+8)` as a length. `CompletionEngine_complete_contextual` has the same
   contradiction. Settle **one** type for the five vecs.
 - ⛔ **Both gates return a false green on this file.** Verify by other means.
-  - `cyrius check src/completion.cyr` prints `ok` over eight `undefined function` warnings.
+  - `cyrius check src/completion.cyr` prints `ok` over eight `undefined function` warnings (still at
+    6.7.24).
   - `scripts/lint-cstr-str.sh` matches only literal arguments.
 - The v1.8.5 `vec_push` of `reboot` / `poweroff` / `halt` went into this unlinked module, so it
   produces no completion today.
 
-### 2.2.3 — Raw-mode line editor (host)
+### 2.2.4 — Raw-mode line editor (host)
 
 - Nothing exists: no termios, no Tab handling, no arrow keys; `history` prints a list.
 - **Host:** `ICANON`/`ECHO` off, `VMIN=1`/`VTIME=0`, arrow-key history recall, and a restore on every
@@ -112,11 +116,11 @@ The pre-flight for 2.2.4; no live-binary change.
   sequences precisely because "agnsh has no line editor". The route there is a raw mode in puka, not
   the kernel.
 
-### 2.2.4 — Tab completion, wired
+### 2.2.5 — Tab completion, wired
 
-2.2.2's engine behind 2.2.3's editor (host).
+2.2.3's engine behind 2.2.4's editor (host).
 
-### 2.2.5 — The prompt: git branch from any subdirectory
+### 2.2.6 — The prompt: git branch from any subdirectory
 
 - `prompt.cyr` finds `.git/HEAD` only in the immediate cwd.
 - The v1.0 parent walk used `fs_parent`, which no longer exists; `path_dirname` (`lib/fs.cyr`) does
@@ -127,7 +131,7 @@ The pre-flight for 2.2.4; no live-binary change.
 Rides this arc when there is demand:
 - **`docs <cmd>`**, a raw man-page viewer: the human half of the man-page pair, whose other half is
   `explain` in 2.3.2.
-- **History fuzzy search**, after 2.2.3.
+- **History fuzzy search**, after 2.2.4.
 
 ---
 
@@ -140,18 +144,19 @@ upstream*), so the same client can be built `--agnos`; nobody has run it there y
 ### 2.3.0 — hoosh client, host (`src/llm.cyr`)
 
 - `src/llm.cyr` has never existed, and the binary has no network code at all.
-- hoosh (2.8.1, re-checked at 2.1.2) serves an **OpenAI-compatible** API on `127.0.0.1:8088`. Bearer
-  auth is optional, and requests must carry `Content-Length`.
-- **Transport:** `lib/http.cyr` is still HTTP/1.0 **GET-only** at 6.7.18, so it cannot make the call.
-  - The bundled sandhi (1.13.7 at 6.7.18) has `sandhi_http_post` and `sandhi_http_stream`.
-  - JSON is bayan's 78 `bayan_json_*` functions (bayan 1.11.1 at 6.7.18; 71 at 6.6.20). Standalone
+- hoosh (3.0.2, re-checked at 2.2.1) serves an **OpenAI-compatible** API on `127.0.0.1:8088`. Bearer
+  auth is optional on that address; send `Content-Length`.
+- **Transport:** `lib/http.cyr` is still HTTP/1.0 **GET-only** at 6.7.24, so it cannot make the call.
+  - The bundled sandhi (1.14.10 at 6.7.24) has `sandhi_http_post` and `sandhi_http_stream`.
+  - JSON is bayan's 90 `bayan_json_*` functions (bayan 1.11.7 at 6.7.24). Standalone
     `json.cyr` was folded into bayan at cyrius 6.2.25.
   - Add both to `[deps] stdlib`; `net` is already there.
 - Port `sanitize_llm_input` (prompt-injection sanitization) from the deleted Rust tree:
   `git log --all --diff-filter=D -- rust-old/src/llm.rs`.
 - **Measure the size and capacity cost:** this is the biggest include-graph jump since the port.
-  `cyrius build` links every `[deps]` module whether anything includes it or not, and DCE removes
-  functions, not data, so count both modules' static data as well as their code (2.1.1).
+  `cyrius build` links every `[deps]` module whether anything includes it or not. On x86_64 DCE
+  removes what nothing reaches, dead data included since cyrius 6.7.21. On aarch64 it blanks dead
+  functions and removes nothing, so count both modules' code and static data there.
 
 ### 2.3.1 — Streaming answers to QUESTION intents
 
@@ -181,23 +186,29 @@ upstream*), so the same client can be built `--agnos`; nobody has run it there y
 ## Gated — not on the arc sequence
 
 Open, with the trigger outside agnoshi.
-- **Last check:** re-verified at pin 6.7.18 (2.1.2) against agnos 1.57.14 (itself on cyrius 6.6.20),
-  puka 0.6.25 and hoosh 2.8.1.
-- **Unchanged since 2.0.4:** no gate opened or closed. puka's line discipline still drops arrow-key
-  sequences because "agnsh has no line editor" (`puka/src/line_discipline.cyr`).
+- **Last check:** re-verified at pin 6.7.24 (2.2.1) against agnos 1.58.2, puka 0.7.4, hoosh 3.0.2,
+  argonaut 1.21.0, kybernet 1.13.0 and commandress 1.8.0.
+- **Closed since 2.1.2:**
+  - a typed program's relative operands follow `cd` on agnos 1.57.18 or later (2.2.1);
+  - the console P1: a BOOT_MINIMAL board started by kybernet 1.13.0 reaches an agnoshi prompt on its
+    console, as uid 1000. Booted in QEMU with argonaut 1.21.0, daimon 2.5.6 and this tree (2.2.1).
+    ⚠ The CPU needs an invariant TSC: without one daimon 2.5.6 exits at its start and the board opens the
+    emergency shell ([ADR-010](../adr/010-console-without-ownership.md)). A daimon with sakshi 2.6.0 or
+    later removes that; nothing here has to change.
+- **Unchanged:** puka's line discipline still drops arrow-key sequences because "agnsh has no line
+  editor" (`puka/src/line_discipline.cyr`), and `proc_set_timeout_ms` is still host-only.
 
-### kybernet and argonaut
+### commandress
 
-| Gate | Where | What it unblocks |
+| Gate | Filed as | What it unblocks in agnsh |
 |---|---|---|
-| kybernet's next release, and an argonaut tag that runs agnos-init before agnoshi in BOOT_MINIMAL | kybernet `[Unreleased]`: agnos-init grants `/dev/console` to group 1000, mode 0660. argonaut `[Unreleased]`: agnos-init in `default_services(BOOT_MINIMAL)`, with the minimal agnoshi depending on it | **The console P1's "done when": a BOOT_MINIMAL board started by kybernet reaches an agnoshi prompt on its console, as uid 1000.** agnsh's side shipped in 2.1.2 (ADR-010). Until both land, the default agnoshi exits 1 with `errno 13` on a minimal board, and on a desktop board until kybernet's release. Confirm it in kybernet's QEMU harnesses, which open the console as 1000:1000 (they need sudo to build the image). |
+| A commandress release whose `cmdrs` draws the mode from `$AGNOSHI_MODE` (1.8.0 does not) | here, `issue/2026-12-21-run-agnoshi-prompt-cmd-for-commandress.md`; it is on commandress's roadmap | `$AGNOSHI_PROMPT_CMD`: a program that prints the whole prompt. Ruled 2026-12-21: agnsh does not print its mode when one is in charge, so the prompt command has to. |
 
 ### agnos kernel and userland
 
 | Gate | Filed as | What it unblocks in agnsh |
 |---|---|---|
-| Raw keyboard input | puka (line discipline) | 2.2.3's editor on agnos. `kbscan #42` works from ring 3 but loses keys (0–4 of 9 at a 100 ms hold). |
-| kriya and owl resolve relative operands against `$PWD` on agnos | not filed yet (kriya, owl) | `cd` for typed program lines on agnos. agnsh exports its working directory as `PWD` since 2.2.0, but at 2.2.0 kriya reads `$PWD` only for its own `pwd -L`, and owl needs an absolute path there. Until then, `cd /tmp` then a typed `ls notes` lists `/notes`. agnsh's own paths — a `>` target, a natural-language path — already follow `cd` (ADR-012). |
+| Raw keyboard input | puka (line discipline) | 2.2.4's editor on agnos, in a puka window: puka 0.7.4 still drops arrow-key sequences. On the bare console agnos 1.58.0 lets a program wait for raw keys (`epoll_wait` #21 on `EP_KEYS`, then `kbscan` #42) instead of polling. Nothing here has measured it: `kbscan` polled lost keys (0–4 of 9 at a 100 ms hold). |
 
 ### Opened upstream — agnsh's half, not yet scheduled
 
@@ -240,9 +251,10 @@ Not scheduled. Open on demand.
   2.0.2. `SecurityContext_new(1)` does this, but nothing calls it that way.
   `docs/examples/server-hardening.md` describes it as a login-shell wrapper for untrusted users.
 - **`[deps]` modules nothing includes.** `sakshi` and `net` are listed, so `cyrius build` links them,
-  but no file includes either. At 6.7.18 they cost 9,296 B and 288 B of the x86_64 binary (2.1.1).
-  `net` earns its place with 2.3.0's transport; `sakshi` would need a caller first.
-- Rich prompt themes; AI-assisted, project-aware completion (after 2.2.4 and 2.3.x).
+  but no file includes either. At 6.7.24 they cost 704 B and 288 B of what the x86_64 binary loads,
+  which page padding hides from its size (sakshi was 9,296 B at 6.7.18), and 29,880 B and 28,184 B on
+  aarch64. `net` earns its place with 2.3.0's transport; `sakshi` would need a caller first.
+- Rich prompt themes; AI-assisted, project-aware completion (after 2.2.5 and 2.3.x).
 
 ## 3.0.0 — what would force the next major
 

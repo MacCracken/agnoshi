@@ -5,8 +5,8 @@
 # filed here instead: one file per run and a `latest.txt`, the newest REPORT_KEEP kept. The
 # interactive shell prints its report on screen and files nothing.
 
-# The folder is a private state folder (statepaths.cyr: 0700, owned by the user). Each report is
-# STATE_FILE_MODE (0600): it carries the command line.
+# The folder is a private state folder (statepaths.cyr: 0700 and owned by the user; on agnos 0755).
+# Each report is STATE_FILE_MODE (0600): it carries the command line.
 # Reports kept; after each write the oldest beyond this are removed.
 var REPORT_KEEP = 100;
 
@@ -24,7 +24,7 @@ fn report_dir() {
     return report_dir_from(getenv("XDG_STATE_HOME"), getenv("HOME"));
 }
 
-# Make the report folder usable (state_dir_prepare: 0700, and on the host a real directory this
+# Make the report folder usable (state_dir_prepare: on the host 0700, and a real directory this
 # user owns and nobody else can write). Returns 0 when usable, otherwise the reason as a cstring for
 # the caller's stderr notice.
 fn report_dir_prepare(dir) { return state_dir_prepare(dir, "report folder"); }
@@ -170,7 +170,7 @@ fn _report_put(path, content, create) {
     var len = str_len(content);
     var w = file_write(fd, str_data(content), len);
     # 0600 on the open descriptor: STATE_FILE_MODE at create is filtered by the umask. agnos has no
-    # permission bits and no fchmod (syscall 91 is gpu_blit_bb there) — see history.cyr.
+    # umask, and no call that changes a mode (syscall 91 is gpu_blit_bb there) — see history.cyr.
     #ifndef CYRIUS_TARGET_AGNOS
     sys_fchmod(fd, STATE_FILE_MODE);
     #endif

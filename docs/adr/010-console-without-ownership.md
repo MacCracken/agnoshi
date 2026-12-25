@@ -47,6 +47,13 @@ is a process; no service is designed around owning a terminal. agnoshi is the fo
   - argonaut's unreleased tree adds agnos-init to BOOT_MINIMAL, with the minimal agnoshi depending
     on it. The roadmap's "done when" — a prompt on the console as uid 1000 on a minimal board — waits
     for that argonaut tag and kybernet's pin of it.
+  - *(2.2.1: argonaut 1.21.0 and kybernet 1.13.0 carry both changes. A minimal board with them and
+    daimon 2.5.6, booted in QEMU on a CPU with an invariant TSC, gives agnsh's prompt on the console, as
+    1000:1000.)*
+  - *(2.2.1: without an invariant TSC it does not, and QEMU's `-cpu host` alone has none. daimon 2.5.6
+    exits there at its first log line: it carries sakshi 2.5.10, and sakshi repaired that in 2.6.0.
+    daimon's boot stage is required, so kybernet stops the agnoshi session and opens the emergency shell
+    instead. That holds until a daimon with sakshi 2.6.0 or later.)*
 
 ## Alternatives considered
 

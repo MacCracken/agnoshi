@@ -426,7 +426,7 @@ fn nl_run_c(input_cstr, mode, dry_run, report_dir) {
     if (dry_run == 1) {
         str_print(load64(v + NV_BLOCK));
         outcome = nl_outcome(0, "dry run");
-        # 0 for a line that would run without asking; a gated line keeps 126 (no approval here).
+        # 0 for a natural-language line that would run without asking; a gated one keeps 126 (no approval here).
         if (load64(v + NV_RUN) == 1) {
             if (load64(v + NV_GATED) == 0) { status = 0; }
         }

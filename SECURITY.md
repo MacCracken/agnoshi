@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---------|-----------|
-| 2.1.x   | Yes       |
-| < 2.1   | No        |
+| 2.2.x   | Yes       |
+| < 2.2   | No        |
 
 ## Reporting a Vulnerability
 
@@ -68,7 +68,9 @@ Since 2.0.0 ([ADR-008](docs/adr/008-nl-exec-contract.md)):
   `/bin/<name>`, `run`, two-stage pipelines, `>` redirection and `prog &`. A
   `|`, `>` or `&` line on the host is refused, never read as natural language.
 - **Natural language.** A SAFE or READ_ONLY translation runs through the same
-  launcher as a typed `run` of the same command. Nothing else runs.
+  launcher as a typed `run` of the same command, and a directory change runs
+  agnsh's own `cd` (2.2.0). A USER_WRITE, SYSTEM_WRITE or ADMIN one runs only
+  after an approval (2.1.3, above). A BLOCKED one never runs.
 - **Restricted sessions** (2.0.2). agnsh running as root on a Linux host (uid or
   euid 0) reports every natural-language line and runs **none** of them, whatever
   the tier or mode: `-c` exits 126 (`running as root (restricted)`), the
@@ -117,7 +119,7 @@ its reason, and `undo` exits 1. Two gaps:
 - Typed shell lines (`run`, barewords) are not checkpointed: they are your own commands, not the AI's.
 
 What the store guarantees:
-- a private folder (below);
+- a folder of its own, private on a Linux host (below);
 - each saved file 0600, created exclusively and never through a symlink;
 - regular files only, up to 64 MiB;
 - a restore that never overwrites what is at a path now.
@@ -126,7 +128,7 @@ What the store guarantees:
 Every action is logged as a JSON line to `~/.agnsh_audit.log`. All fields
 are JSON-escaped (C4 mitigation) so crafted input cannot forge entries.
 
-⛔ **On AGNOS the log only accumulates from 1.9.14.** agnos ignores `O_APPEND`, so
+⛔ **On AGNOS the log only accumulates from 1.9.14.** agnos ignored `O_APPEND` before 1.58.0, so
 before 1.9.14 each record overwrote the previous one and a session left roughly
 its last record behind (measured in QEMU; see
 `docs/guides/security-model.md` § Audit Log Integrity). Linux hosts were not
@@ -161,17 +163,21 @@ protection is a future property, not a current one.
   symlink swapped in after the open could redirect)
 - Audit log: mode 0600, opened `O_NOFOLLOW`, and its mode is **re-asserted on
   every open**, through the open descriptor since 1.9.15, so a file restored
-  from a backup cannot stay world-readable. On agnos there are no permission
-  bits to set.
+  from a backup cannot stay world-readable. On agnos 1.57.18 or later a file is
+  created 0600 too (0644 before), and nothing there can change the mode of one
+  that exists.
 - Report folder (2.0.0): `$XDG_STATE_HOME/agnoshi/reports/` (default
-  `~/.local/state/agnoshi/reports/`; `/.agnsh_reports/` on AGNOS), mode 0700, each
-  report 0600 and created exclusively with `O_NOFOLLOW`. On the host a folder that
-  is a symlink, belongs to another user or is writable by group or others is
-  refused and no report is written.
+  `~/.local/state/agnoshi/reports/`; `/.agnsh_reports/` on AGNOS), each report
+  created exclusively with `O_NOFOLLOW`, mode 0600 (0644 on agnos before 1.57.18).
+  On a Linux host the folder is mode 0700, and one that is a symlink, belongs to
+  another user or is writable by group or others is refused and no report is
+  written. On AGNOS the folder is 0755, because `mkdir` takes no mode there, and
+  agnsh does not check it.
 - Checkpoint store (2.0.3; written since 2.1.3): `$XDG_STATE_HOME/agnoshi/checkpoints/`
   (default `~/.local/state/agnoshi/checkpoints/`; `/.agnsh_checkpoints/` on
-  AGNOS), under the report folder's rules — 0700, and on the host refused unless
-  it is a real directory you own that nobody else can write; each entry 0600.
+  AGNOS), under the report folder's rules — on a Linux host 0700, and refused unless
+  it is a real directory you own that nobody else can write; on AGNOS 0755. Each
+  entry has a report's mode.
 
 ⚠ When `$HOME` is unset the history and audit log fall back to `/tmp/<name>.<uid>`
 (the report folder to `/tmp/agnoshi-reports.<uid>`, which the ownership check

@@ -50,12 +50,14 @@ It lives in the **report folder**, newest 100 kept, as `<YYYYMMDDTHHMMSSZ>-<pid>
 | Linux host | `$XDG_STATE_HOME/agnoshi/reports/`, default `~/.local/state/agnoshi/reports/` |
 | AGNOS | `/.agnsh_reports/` |
 
-The folder is 0700 and each report 0600 (a report holds the command line). On the host agnsh refuses
-a folder that is a symlink, belongs to someone else, or is writable by others, and says so on stderr
-— the command still runs. When a line does not run, stderr names the reason and the report:
+On a Linux host the folder is 0700 and each report 0600 (a report holds the command line), and agnsh
+refuses a folder that is a symlink, belongs to someone else, or is writable by others, and says so on
+stderr — the command still runs. On AGNOS the folder is 0755, because `mkdir` takes no mode there, and
+a report is 0600 from agnos 1.57.18 (0644 before). When a line does not run, stderr names the reason
+and the report:
 
 ```
-agnsh: not executed: approval required -- report: /home/you/.local/state/agnoshi/reports/20260924T035531Z-4242.txt
+agnsh: not executed: approval required, no answer -- report: /home/you/.local/state/agnoshi/reports/20260924T035531Z-4242.txt
 ```
 
 ### Classify without running: `--dry-run`
@@ -76,7 +78,14 @@ on stdout, exactly what `-c` printed before 2.0.0. It files the report too.
 | nothing to run: not understood, a question, no such program, it could not be launched | 127 |
 | usage error | 1 |
 
-Under `--dry-run` the status is 0 for a line that *would* run, and 126 / 127 as above otherwise.
+`--dry-run` reads **every** line as natural language, a shell line too, and looks nothing up:
+
+- **0**: a natural-language line that may run without an approval. It does not say whether the program
+  is installed, the directory exists, or `human` or `strict` would ask first.
+- **126**: a line that needs an approval, a BLOCKED one, one with refused arguments, or one that a
+  restricted session refuses.
+- **127**: anything else. A shell line that is not also natural language is among them: `ls -la` reports
+  `not a known command here` and exits 127, although `agnsh -c "ls -la"` runs it.
 
 ## Migrating from 1.x
 
@@ -90,7 +99,7 @@ Under `--dry-run` the status is 0 for a line that *would* run, and 126 / 127 as 
 
 A line whose first word is a program is that program's command line: on a host with Go installed,
 `agnsh -c "go to /tmp"` runs `go`. Phrase natural language so it does not start with a program's
-name, or use `--dry-run` to see how a line is read.
+name. `--dry-run` does not show this: it reads the line as natural language, and reports `cd`.
 
 ## Piping Input
 
@@ -99,8 +108,8 @@ echo "show disk usage" | agnsh
 ```
 
 Agnsh reads lines from stdin in interactive mode — and since 2.0.0 runs them, as `-c` does. Use
-`exit` or close the pipe to terminate. A confirmation prompt (`human` / `strict`, or a BLOCKED line)
-reads its answer from the same stdin.
+`exit` or close the pipe to terminate. A prompt — the approval of a line that changes something, a
+confirmation under `human` / `strict`, or a BLOCKED line — reads its answer from the same stdin.
 
 ## Audit Log Processing
 
@@ -110,8 +119,8 @@ The audit log is newline-delimited JSON, parseable with `jq`:
 # Count commands per mode
 jq -r '.mode' ~/.agnsh_audit.log | sort | uniq -c
 
-# Find denied operations
-jq -c 'select(.approved == 0)' ~/.agnsh_audit.log
+# Find denied operations (`approved` alone is 0 on every line that had to ask, approved or not)
+jq -c 'select(.result == "denied" or .result == "timed_out")' ~/.agnsh_audit.log
 
 # Find BLOCKED classifications (all times someone tried a dangerous cmd)
 jq -c 'select(.result == "blocked")' ~/.agnsh_audit.log
@@ -167,8 +176,9 @@ done
 # .github/workflows/example.yml (snippet)
 - name: Install agnsh
   run: |
-    curl -sL https://github.com/MacCracken/agnoshi/releases/latest/download/agnsh > /usr/local/bin/agnsh
-    chmod +x /usr/local/bin/agnsh
+    V=2.2.1
+    curl -sSfL -o agnsh "https://github.com/MacCracken/agnoshi/releases/download/$V/agnsh-$V-x86_64-linux"
+    sudo install -m 0755 agnsh /usr/local/bin/agnsh
 
 - name: Smoke test
   run: agnsh --version
@@ -182,7 +192,7 @@ The report block — on `--dry-run`'s stdout, and inside every report file — i
 Intent: <tag>  Command: <cmd>
   Risk: [LOW|MED|HIGH|CRIT]
   [WARNING: BLOCKED -- not executed, and there is no override]
-  [Approval required -- not executed (no approval prompt in this build)]
+  [Approval required -- asks before it runs]
   [Hint: <why this translation is not a runnable command>]
 ```
 
@@ -201,7 +211,8 @@ decided" from "what it did":
   without approval); `proposed` means SAFE or READ_ONLY, and such a line then runs.
 - exec-time (1.9.2): `launched`, `executed`, `failed`, `error`, `denied` — written by every launch,
   including a natural-language line that runs (2.0.0), so one NL line that runs leaves a
-  `proposed`, a `launched` and its outcome.
+  `proposed`, a `launched` and its outcome. The approval prompt adds two (2.1.3): `approved`, before
+  the `launched` of a line that was, and `timed_out`.
 
 ⚠ **`error` vs `failed` is the distinction worth knowing**: `error` means the launch never happened
 (missing binary, exec refused) and carries no useful exit code; `failed` means the child ran to

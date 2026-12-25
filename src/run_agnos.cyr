@@ -511,7 +511,9 @@ fn sh_run_program_bg(cmd, mode): i64 {
 # inheritance becomes observable the moment agnsh's env first differs (PATH is a flagged
 # candidate, not added here). [128] = 1024 B (8N).
 # ⭐ 2.2.0: PWD and OLDPWD are agnsh's own (cwd.cyr, ADR-012) — the inherited ones are dropped and
-# the tracked working directory is passed instead, within the same caps.
+# the working directory is passed instead, within the same caps. agnos 1.57.18 or later starts the
+# child in PWD when it is a directory, and otherwise in agnsh's own (chdir#112, since 2.2.1): so a PWD
+# that no longer exists, or did not fit the caps, does not put the child at /.
 var sh_env_blob[128];
 
 # Append one "KEY=VALUE" cstring to sh_env_blob at `off`, within the kernel's 1024-byte cap: the new
@@ -938,8 +940,8 @@ fn sh_try_pipeline_launch(line, mode): i64 {
 # MVP scope: a single `cmd > file` (truncate; AO_WRONLY|AO_CREAT|AO_TRUNC, plus AO_NOFOLLOW
 # since 1.9.14 so a symlink at the target is refused rather than written through). `>>`
 # append, multiple `>`, and combined pipe+redirect are NOT supported — each safely fails
-# the is_safe_path check on the residual '>' rather than misbehaving. The target should
-# be an absolute path (agnos userland has no cwd). Agnos-only, like the pipeline.
+# the is_safe_path check on the residual '>' rather than misbehaving. A relative target is
+# resolved against the working directory (2.2.0). Agnos-only, like the pipeline.
 
 # "/bin/<word>" (the FIRST token of a "/bin/<word> [args]" cmd) exists on disk?
 # 1 = yes, 0 = no / empty. Mirrors the sh_try_bareword_launch probe (O_RDONLY open +
@@ -993,8 +995,8 @@ fn sh_run_redirect(line, mode): i64 {
         return EXIT_NOT_RUN;
     }
     # 2.2.0: a relative target is agnsh's to resolve, against its own working directory (ADR-012) —
-    # agnos would root it at /. Before the state-file checks below, so `> .agnsh_audit.log` in / is
-    # caught too. is_safe_path has already refused a `..`.
+    # agnos before 1.57.18 would root it at /. Before the state-file checks below, so
+    # `> .agnsh_audit.log` in / is caught too. is_safe_path has already refused a `..`.
     file = cwd_resolve(file);
     # ⛔ REFUSE TO REDIRECT OVER THE SHELL'S OWN STATE FILES. The target is opened
     # AO_TRUNC, so `owl /x > /.agnsh_audit.log` truncated the audit trail — and,

@@ -120,8 +120,8 @@ fn AuditLogger_log(self, entry) {
     var fd = file_open(load64(self),
       OPEN_WRONLY | OPEN_CREAT | OPEN_APPEND | OPEN_NOFOLLOW, STATE_FILE_MODE);
     if (fd < 0) { return _audit_write_failed(); }
-    # ⛔ agnos IGNORES AO_APPEND. Its ext2_open starts every file at position 0 and keeps no
-    # open flags, so until 1.9.14 each record on agnos was written at offset 0 over the last.
+    # ⛔ agnos BEFORE 1.58.0 IGNORES AO_APPEND. Its ext2_open starts every file at position 0 and keeps
+    # no open flags, so until 1.9.14 each record on agnos was written at offset 0 over the last.
     # Measured in QEMU on agnos 1.57.5 (scripts/agnos-qemu-test.py): a session's whole trail
     # came back as its final record plus the torn tails of longer ones — the launched+outcome
     # pair this log exists to keep could never survive to be read. Seek to the end explicitly,
@@ -148,9 +148,10 @@ fn AuditLogger_log(self, entry) {
     # wrong with the log's ownership.
     # ⛔ ON THE OPEN FD, NOT THE PATH (1.9.15). A path chmod follows a symlink swapped in
     # between the O_NOFOLLOW open and this call, re-permissioning whatever it points at;
-    # fchmod on the descriptor can only reach the file actually opened. agnos has no
-    # permission bits — its peer's sys_chmod is a stub that returns 0 — and no fchmod
-    # (⛔ syscall 91, fchmod on Linux x86_64, is gpu_blit_bb on agnos), so it keeps the stub.
+    # fchmod on the descriptor can only reach the file actually opened. agnos keeps the mode the
+    # open above creates the log with (1.57.18 or later) and has no call that changes one: its
+    # peer's sys_chmod and sys_fchmod are stubs that return 0 (⛔ syscall 91, fchmod on Linux
+    # x86_64, is gpu_blit_bb on agnos).
     #ifdef CYRIUS_TARGET_AGNOS
     var arc = sys_chmod(load64(self), STATE_FILE_MODE);
     #endif
@@ -268,7 +269,7 @@ fn classify_audit_result(tag, perm, desc_cstr) {
     #   needs_llm        -- QUESTION intent: parser routed to LLM but
     #                       streaming isn't wired yet.
     #   needs_exec       -- PIPELINE intent: no translator arm yet.
-    #   blocked          -- BLOCKED permission: caller-must-approve.
+    #   blocked          -- BLOCKED permission: an NL line never runs, approval or not.
     #   needs_approval   -- USER_WRITE / SYSTEM_WRITE / ADMIN: runs only after an
     #                       approval (2.1.3, ADR-011); the exec records say
     #                       whether it was approved and what happened. USER_WRITE
@@ -298,14 +299,14 @@ fn classify_audit_result(tag, perm, desc_cstr) {
     return "proposed";
 }
 fn audit_one_shot(input_cstr, cmd_cstr, perm, mode_label_cstr, tag, desc_cstr) {
-    # Every -c invocation produces one audit line. `approved` is 1 for
-    # auto-runnable (SAFE/READ_ONLY/USER_WRITE), 0 for anything that
-    # would require an interactive approval prompt (SYSTEM_WRITE/ADMIN)
-    # or is outright blocked. `result` carries the slice-9 audit-result
-    # vocabulary (see classify_audit_result).
+    # One record for each natural-language line, `-c` or interactive. `approved`
+    # is 1 for a `proposed` line (SAFE, READ_ONLY, and the SHELL_COMMAND
+    # fall-through) and 0 for every other: one that asks first (USER_WRITE since
+    # 2.0.0, SYSTEM_WRITE, ADMIN), or one that cannot run. `result` carries the
+    # slice-9 audit-result vocabulary (see classify_audit_result).
     #
     # NB this function covers the PARSE-TIME surface only — what the shell
-    # decided about a line it did not run. The exec surface has its own
+    # decided about a line, before any of it ran. The exec surface has its own
     # vocabulary and its own entry point (audit_exec / audit_exec_ctx, 1.9.2);
     # the two label sets are disjoint on purpose so a consumer can separate
     # "considered" from "did" with one `select`. The old note here promised

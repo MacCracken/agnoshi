@@ -3,7 +3,7 @@
 > # ⛔ DO NOT DEPLOY THIS AS WRITTEN — IT DESCRIBES A SHELL THAT DOES NOT EXIST YET
 >
 > This guide was written against an intended design, not the shipped binary.
-> Verified against **2.1.3**, the following load-bearing claims below are FALSE:
+> Verified against **2.2.1**, the following load-bearing claims below are FALSE:
 >
 > | The guide says | Reality |
 > |---|---|
@@ -74,7 +74,10 @@ audit_log = "/var/log/agnoshi/audit.log"
 history_size = 10000
 ```
 
-### 5. Set up centralized audit
+### 5. Set up centralized audit — ⛔ NOT IMPLEMENTED
+
+The audit log is `~/.agnsh_audit.log`, and no setting moves it. The folder below, and the
+review commands further down that read it, need the `audit_log` setting of step 4.
 
 ```bash
 # Ensure audit dir exists and is writable only by authorized users
@@ -96,26 +99,33 @@ cat > /etc/logrotate.d/agnoshi <<EOF
 EOF
 ```
 
-## Hardened Approval Workflow — ⚠ ASPIRATIONAL, NOT CURRENT
+## Approval Workflow
 
-⛔ The transcript below is a design sketch. In 2.0.0 `strict` mode adds a y/n
-confirmation before **every launch** — a typed program, `run`, or a
-natural-language line that runs (SAFE and READ_ONLY only). A USER_WRITE,
-SYSTEM_WRITE or ADMIN translation such as `systemctl restart nginx` is reported
-and audited, never prompted, and not run. The intended behaviour:
+A natural-language line that changes something asks before it runs, in every mode, and
+runs only on a `y` (2.1.3, [ADR-011](../adr/011-approval-gated-exec.md)). `strict` adds a
+confirmation before **every other launch**: a typed program, `run`, or a natural-language
+line that only reads. Each line asks once. From the 2.2.1 binary:
 
 ```
-$ ssh opsuser@prod-server
-> restart nginx
-
-[HIGH] Approval required: systemctl restart nginx
-  [a]pprove  [d]eny  [m]odify: a
-
-(command runs)
+[ASSIST] > mode strict
+Mode -> STRICT
+[STRICT] > restart nginx
+Intent: 18  Command: systemctl
+  Risk: [HIGH]
+  Approval required -- asks before it runs
+  ⚠ [HIGH] approve: /usr/bin/sudo -n /usr/bin/systemctl restart nginx ? [y/N] n
+  (declined)
+[STRICT] > show disk usage
+Intent: 13  Command: df
+  Risk: [LOW]
+  ⚠ run /usr/bin/df -h ? [y/N] n
+  (aborted)
 ```
 
-Denied or timed-out commands are logged with `approved: 0` for later
-review.
+- **A `y` runs the line as shown.** `sudo -n` never asks for a password: where sudo needs
+  one, the command fails and its audit record says `failed`.
+- **A declined prompt** is recorded as `denied`, and one that nobody answers in 300 seconds
+  as `timed_out`, both with `"approved":0`.
 
 ## Audit Review
 
@@ -135,8 +145,8 @@ Weekly anomaly check:
 ```bash
 # Any BLOCKED attempts?
 jq -c 'select(.result | contains("blocked"))' /var/log/agnoshi/audit.log
-# Any denials?
-jq -c 'select(.approved == 0)' /var/log/agnoshi/audit.log
+# Any denials? (`approved` alone is 0 on every line that had to ask, approved or not)
+jq -c 'select(.result == "denied" or .result == "timed_out")' /var/log/agnoshi/audit.log
 ```
 
 ## Restricted Mode for Untrusted Users
@@ -158,7 +168,9 @@ which as a login shell ends the session at once. What exists since 2.0.2 is
 automatic and narrower: agnsh running as root on a Linux host is restricted — it
 reports natural-language lines and runs none of them, while the user's own shell
 lines still run (`src/security.cyr`, ADR-008 § 1). Nothing restricts an ordinary
-user, and there is no escalation to block. Intended:
+user: since 2.1.3 an ADMIN natural-language line runs as `sudo -n` after that user's
+own `y`, so what they can escalate is whatever sudo lets them run without asking
+for a password. Intended:
 - A flag that forces `restricted = 1` in `SecurityContext`
   (`SecurityContext_new(1)` does; nothing calls it that way yet)
 - Blocks all sudo/privilege escalation
@@ -181,8 +193,8 @@ Correlate agnsh's JSON log with auditd's records for full forensic view.
 | Layer | Protection |
 |-------|-----------|
 | SSH | Key-based auth, fail2ban, port forward restrictions |
-| Login shell | ⛔ **Not an enforcement boundary today** — risk is reported, not enforced |
-| Command classification | ✅ Accurate and useful: basename extraction, six tiers. It decides what a natural-language line may run (SAFE and READ_ONLY only, 2.0.0), and a typed BLOCKED line confirms in every mode |
+| Login shell | ⛔ **Not an enforcement boundary today** — a user's own shell lines run whatever their tier (a BLOCKED one asks first, and `strict` asks for each) |
+| Command classification | ✅ Accurate and useful: basename extraction, six tiers. It decides what a natural-language line may do: SAFE and READ_ONLY run (2.0.0), the tiers above ask first (2.1.3), BLOCKED never runs. A typed BLOCKED line confirms in every mode |
 | Input sanitization | No shell injection via crafted NL input |
 | Checkpoint | ✅ Approved natural-language removes and moves, with `undo` (2.1.4); ⛔ typed shell lines are not checkpointed |
 | Audit | JSON log of every action, integrity-safe escaping |
@@ -208,5 +220,7 @@ Monitor disk space for `/var/log/agnoshi/`.
 
 **If a user authorizes a bad command:**
 
-Audit log records the approval. Checkpoint lets you `undo` if still in
-session. For inter-session recovery, restore from backup.
+Audit log records the approval. `undo` puts back the newest approved
+natural-language remove or move, in a later session too: its checkpoint is on
+disk. Restore anything else from backup, a copy onto an existing file and a
+typed command included.

@@ -8,10 +8,9 @@
 # over silently-plausible garbage. Deferred originally because "the fallback
 # needs a policy decision"; the decision is made here.
 fn session_cwd_or_unknown() {
-    # ⛔ SYS_GETCWD is undefined for the agnos target (and there is no
-    # sys_getcwd wrapper on any target), so a bare reference would be a compile
-    # error there. agnos has no per-process cwd at all, so "?" is the honest
-    # answer rather than a stub call.
+    # ⛔ Never the raw SYS_GETCWD on agnos: sys_getcwd is the call there, and it
+    # has a working directory to report from agnos 1.57.18. This arm keeps "?"
+    # until the file is wired in, and cwd.cyr's cwd_get is what to call then.
     #ifdef CYRIUS_TARGET_AGNOS
     return str_clone(str_from("?"));
     #endif
@@ -193,12 +192,10 @@ fn Session_execute_shell(self, input) {
             }
             # str_cstr, not str_data — str_cat output is not NUL-terminated and
             # the kernel would read past it. (v1.3.1 MEDIUM, closed in 1.9.1.)
-            # sys_chdir, not the raw syscall: SYS_CHDIR the CONSTANT is not defined
-            # for the agnos target at all, so `syscall(SYS_CHDIR, ...)` is an
-            # undefined-variable COMPILE ERROR there — session.cyr could never be
-            # wired in on agnos, which is the primary target. The wrapper exists on
-            # every target (agnos returns -38, "no cwd concept in ring 3"), so this
-            # compiles everywhere and degrades into the existing error branch.
+            # sys_chdir, not the raw syscall: agnos's chdir#112 takes the path's
+            # length too, which only the wrapper passes. It answers -38 on an agnos
+            # kernel before 1.57.18, which has no working directory, and that falls
+            # into the existing error branch.
             var result = sys_chdir(str_cstr(dir));
             if (result == 0) {
                 store64(self + 72, session_cwd_or_unknown());
@@ -293,12 +290,10 @@ fn Session_execute_translation(self, translation) {
             var dir = vec_get(load64(translation + 8), 0);
             # str_cstr, not str_data — str_cat output is not NUL-terminated and
             # the kernel would read past it. (v1.3.1 MEDIUM, closed in 1.9.1.)
-            # sys_chdir, not the raw syscall: SYS_CHDIR the CONSTANT is not defined
-            # for the agnos target at all, so `syscall(SYS_CHDIR, ...)` is an
-            # undefined-variable COMPILE ERROR there — session.cyr could never be
-            # wired in on agnos, which is the primary target. The wrapper exists on
-            # every target (agnos returns -38, "no cwd concept in ring 3"), so this
-            # compiles everywhere and degrades into the existing error branch.
+            # sys_chdir, not the raw syscall: agnos's chdir#112 takes the path's
+            # length too, which only the wrapper passes. It answers -38 on an agnos
+            # kernel before 1.57.18, which has no working directory, and that falls
+            # into the existing error branch.
             var result = sys_chdir(str_cstr(dir));
             if (result == 0) {
                 store64(self + 72, session_cwd_or_unknown());

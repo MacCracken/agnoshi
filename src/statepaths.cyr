@@ -102,7 +102,7 @@ fn history_path() {
 # the second user. On the host they are XDG state: $XDG_STATE_HOME/agnoshi/<name>, by default
 # $HOME/.local/state/agnoshi/<name>. agnos keeps its root-dotfile style (report_dir, ckpt_dir).
 
-# 0700 — what a private state folder is created with.
+# 0700 — what a private state folder is created with. agnos's mkdir takes no mode: a folder there is 0755.
 var STATE_DIR_MODE = 448;
 
 # `base` + `suffix` as a fresh cstring, dropping one trailing '/' from `base` so that HOME=/
@@ -133,7 +133,7 @@ fn state_dir_from(xdg, home, name) {
     return tmp_state_path(str_cat3_cstr("agnoshi-", name, ""));
 }
 
-# Make a private state folder usable: create it 0700 (parents too) and, on the host, refuse it unless
+# Make a private state folder usable: create it (parents too; 0700, on agnos 0755) and, on the host, refuse it unless
 # it is a real directory — not a symlink — that this user owns and nobody else can write. A folder
 # someone else pre-created, which the /tmp fallback invites, would hand them everything in it. `what`
 # names the folder in the reason ("report folder"). Returns 0 when usable, otherwise the reason as a
